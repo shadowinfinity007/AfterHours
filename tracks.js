@@ -9,7 +9,17 @@ function trackControls(video, src, hooks={}) {
     <label>Subtitles<select aria-label="Subtitles"><option value="">Off</option></select></label>
     <button type="button">+ Load SRT / VTT</button>
     <input hidden type="file" accept=".srt,.vtt" aria-label="Subtitle file">
+    <button type="button" class="pickAudio">+ Add audio file</button>
+    <input hidden type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" aria-label="External audio file">
     <small role="status"></small>
+    <div class="external" hidden>
+      <strong></strong>
+      <label>Volume<input type="range" min="0" max="1" step=".01"></label>
+      <label>Delay (seconds)<input type="number" step=".1" value="0"></label>
+      <button type="button" hidden>Start audio</button>
+      <button type="button">Use movie audio</button>
+    </div>
+    <small class="soundStatus" role="status"></small>
     <div class="trackInfo"><span aria-live="polite"></span><button type="button">Retry tracks</button></div>`
   ;(video.closest('.picture')||video).after(controls)
   const [audio,subs]=controls.querySelectorAll('select')
@@ -129,7 +139,9 @@ function trackControls(video, src, hooks={}) {
       video.src=playlist
     }else fallback()
   }
+  const releaseAudio=externalAudio(video,controls,audio)
   video.disposeTracks=()=>{
+    releaseAudio()
     disposed=true;loadController?.abort();attempt++;clearHls();clearCaption();controls.remove()
     video.switchingTrack=false
   }
@@ -141,7 +153,7 @@ function trackControls(video, src, hooks={}) {
       audio.replaceChildren(new Option('Original audio',''))
       if(!list.length){
         audioHint('Open a Jellyfin movie for track choices')
-        summary.textContent='Local file · This browser exposes no selectable tracks. Try the Jellyfin library.'
+        summary.textContent='Local file · Use Add audio file to play a separate soundtrack.'
         return
       }
       audio.replaceChildren(...list.map((track,i)=>new Option(track.label||track.language||'Audio '+(i+1),i,false,track.enabled)))
@@ -209,4 +221,98 @@ function trackControls(video, src, hooks={}) {
   }
   retry.onclick=refresh
   refresh()
+}
+
+// The movie is the clock. The selected file never leaves this browser.
+function externalAudio(video, controls, menu){
+  const pick=controls.querySelector('.pickAudio'), input=pick.nextElementSibling
+  const panel=controls.querySelector('.external'), status=controls.querySelector('.soundStatus')
+  const [volume,delay]=panel.querySelectorAll('input')
+  const [start,restore]=panel.querySelectorAll('button')
+  let sound, url, oldMute, active=false, pending=false, waiting=false
+  function reset(message=''){
+    if(sound){
+      const old=sound
+      sound=null
+      old.pause()
+      old.removeAttribute('src')
+      old.load()
+      URL.revokeObjectURL(url)
+      if(active)video.muted=oldMute
+    }
+    active=pending=false
+    menu.disabled=false
+    panel.hidden=start.hidden=true
+    pick.textContent='+ Add audio file'
+    status.textContent=message
+  }
+  function fail(){
+    reset('Could not play that file. Try an MP3 or WAV matching this movie.')
+  }
+  function sync(event){
+    if(!active)return
+    if(event?.type==='waiting')waiting=true
+    if(event?.type==='playing')waiting=false
+    const target=video.currentTime-(delay.valueAsNumber||0)
+    const early=target<0, late=target>=sound.duration
+    status.textContent=early?'Waiting for the audio start time.':late?'Audio file ended. Choose another file or use movie audio.':''
+    if(early||late||video.seeking||video.ended||waiting||video.readyState<2){
+      sound.pause()
+      return
+    }
+    if(Math.abs(sound.currentTime-target)>.22||event?.type==='input'||event?.type==='seeked')sound.currentTime=target
+    sound.playbackRate=video.playbackRate
+    if(video.paused){sound.pause();return}
+    if(!sound.paused||pending||!start.hidden)return
+    const current=sound
+    pending=true
+    current.play().catch(error=>{
+      if(sound!==current||error.name==='AbortError')return
+      if(error.name==='NotAllowedError')start.hidden=false
+      else fail()
+    }).finally(()=>{if(sound===current)pending=false})
+  }
+  function unmuted(){
+    if(active&&!video.muted){oldMute=false;reset()}
+  }
+  const events=['playing','pause','waiting','seeking','seeked','ratechange','timeupdate','ended']
+  for(const name of events)video.addEventListener(name,sync)
+  video.addEventListener('volumechange',unmuted)
+  pick.onclick=()=>input.click()
+  input.onchange=()=>{
+    const file=input.files[0]
+    input.value=''
+    if(!file)return
+    reset('Opening audio file…')
+    const current=new Audio()
+    sound=current
+    url=URL.createObjectURL(file)
+    current.onerror=()=>{if(sound===current)fail()}
+    current.onloadedmetadata=()=>{
+      if(sound!==current)return
+      oldMute=video.muted
+      active=true
+      waiting=false
+      video.muted=true
+      menu.disabled=true
+      current.volume=video.volume
+      volume.value=current.volume
+      delay.value='0'
+      panel.querySelector('strong').textContent=file.name+' · Only you'
+      pick.textContent='Replace audio file'
+      panel.hidden=false
+      sync()
+    }
+    current.src=url
+    current.preload='auto'
+  }
+  volume.oninput=()=>{if(sound)sound.volume=Number(volume.value)}
+  delay.oninput=sync
+  start.onclick=()=>{start.hidden=true;sync()}
+  restore.onclick=()=>reset()
+  return ()=>{
+    for(const name of events)video.removeEventListener(name,sync)
+    video.removeEventListener('volumechange',unmuted)
+    reset()
+  }
 }

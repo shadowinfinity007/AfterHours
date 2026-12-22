@@ -98,3 +98,9 @@ Open a Jellyfin movie in Play solo or Watch together. Look below the video befor
 - Alternate audio uses the bundled hls.js light build 1.6.15 (Apache 2.0, HLS-LICENSE.txt). The backend only forwards tracks for an authorized movie and builds its own local segment URLs. Use with trusted guests only.
 
 Try this build on a spare port with `python3 room.py --port 8768 --jellyfin`. Existing guest access on 8765 is unchanged. To test another viewer on this laptop, open a guest link in a second tab.
+
+### Play a separate audio file
+
+Choose **Add audio file** below the player and select a soundtrack from your device. Try MP3 or WAV from the same cut of the film. Format support depends on your browser. Set Delay to 0.5 if the audio is half a second early, or -0.5 if it is half a second late. Use the separate volume slider while movie audio is muted. Choose **Use movie audio** to switch back, or **Replace audio file** to pick another file.
+
+The file stays on your device for this playback only. Each guest chooses their own sound. Closing the player releases the file.
