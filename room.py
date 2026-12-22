@@ -92,6 +92,18 @@ def handle(path,d,local):
             remote_streams.pop(room['original'], None)
             streams.pop(room['original'], None)
             del rooms[code]
+    if path in ('/active','/return'):
+        if not local or d.get('admin')!=admin:raise ValueError
+        if path=='/return':
+            code=d['code']
+            return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code,name=rooms[code].get('host_name','Stark'))
+        active=[]
+        for code,r in rooms.items():
+            viewers=[x for x in r['people'].values() if now-x['seen']<=12]
+            if viewers:
+                active.append(dict(code=code,title=r['title'],count=len(viewers),
+                                   paused=r['paused'] or now-r['beat']>4))
+        return active
     if path in ('/movies','/create'):
         if not local or d.get('admin')!=admin: raise ValueError
         files=movies()
@@ -121,9 +133,14 @@ def handle(path,d,local):
             del people[pid]
     pid=d.get('viewer','')
     r['reactions']=[x for x in r['reactions'] if now-x['at']<3]
+    if path=='/depart':
+        people.pop(pid,None)
+        r['calls'].pop(pid,None)
+        return {}
     if path=='/state' and pid:
         if not re.fullmatch('[a-f0-9]{32}',pid):raise ValueError
         if pid not in people and len(people)>=50:raise ValueError
+        if owner:r['host_name']=name
         people[pid]=dict(seen=now,name=name,owner=owner,ready=d.get('ready') is True)
     calls=r['calls']
     for user in list(calls):
@@ -247,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:self.send_error(404)
             return
         path=self.path[1:] or 'index.html'
-        if opts.share or path not in ['index.html','calls.js','mic.js','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
+        if opts.share or path not in ['index.html','dashboard.js','calls.js','mic.js','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
             return self.send_error(404)
         self.reply((root/path).read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
     do_HEAD=do_GET

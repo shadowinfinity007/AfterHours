@@ -160,3 +160,11 @@ Open a room invitation, enter a name and press Enter or Join room. Guests start 
 ### Call volume
 
 Incoming voices start at 30%. After joining voice, guests can open Options to find Call volume. Hosts see it under the player. Each browser remembers its own level when local storage is available. A friend's individual slider scales their share of that level. For example, 30% overall and 50% for one person gives that person 15% of full signal level. Setting Call volume to zero silences incoming voices only. Your mic, the movie and external soundtracks are unaffected.
+
+### Dashboard V2
+
+Use the laptop owner link with Jellyfin enabled. The featured banner uses up to five available backdrops. It rotates every ten seconds while visible, with manual controls and a reduced-motion default. Details includes credits and rating when supplied by Jellyfin. Genres with at least two movies get a shelf. Tap the film count to open the whole genre.
+
+Solo play saves elapsed time in the current browser for each Jellyfin movie. It starts after three seconds. The last 5% (at most one minute) counts as finished. Use Details to start over. This progress is independent of Jellyfin watch history and shared rooms. Use the same browser profile, hostname and port to keep it.
+
+The owner dashboard shows rooms with viewers still present. Closing a room window leaves the room. Use Return to room to resume hosting while others are there. Stopping the server ends all rooms. Guests do not see the owner's dashboard.

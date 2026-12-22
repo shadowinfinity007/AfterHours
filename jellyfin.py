@@ -74,7 +74,7 @@ class Jellyfin:
             offset = 0
             while True:
                 params = dict(userId=self.user, recursive="true", includeItemTypes="Movie",
-                              fields="Overview,Genres", sortBy="DateCreated,SortName",
+                              fields="Overview,Genres,People", sortBy="DateCreated,SortName",
                               sortOrder="Descending", startIndex=offset, limit=200,
                               enableImages="true", enableTotalRecordCount="true")
                 page = self.read("/Items?" + urlencode(params))
@@ -85,10 +85,14 @@ class Jellyfin:
                     if not re.fullmatch(r'[a-fA-F0-9-]{32,36}', item):
                         continue
                     art = '/art/' + self.art.setdefault(item, secrets.token_hex(16))
+                    people=[p for p in row.get('People') or [] if isinstance(p,dict) and p.get('Name')]
                     found[item] = dict(id=item, title=row.get("Name") or "Untitled",
                         year=row.get("ProductionYear"), rating=row.get("OfficialRating"),
                         minutes=round((row.get("RunTimeTicks") or 0)/600000000),
-                        genres=(row.get("Genres") or [])[:3], overview=row.get("Overview") or "",
+                        directors=[p['Name'] for p in people if p.get('Type')=='Director'][:4],
+                        cast=[p['Name'] for p in people if p.get('Type')=='Actor'][:8],
+                        score=row.get('CommunityRating'),
+                        genres=(row.get("Genres") or []), overview=row.get("Overview") or "",
                         poster=art+"/Primary" if (row.get("ImageTags") or {}).get("Primary") else "",
                         backdrop=art+"/Backdrop" if row.get("BackdropImageTags") else "")
                 offset += len(rows)

@@ -4,8 +4,8 @@
 </style>
 <section></section><header><b><svg style="width:1.25em;height:auto" viewBox="0 0 40 40" fill="white"><path d="M26 2A19 19 0 1 0 33 34A18 18 0 0 1 26 2"/><path d="M22 11L37 20L22 29Z"/></svg>AfterHours</b><strong>Home</strong><span>Library</span><span>Rooms</span><span>My list</span><em></em><a id="search" aria-label="Search"><i data-lucide="search"></i></a><button><i data-lucide="plus"></i>Create room</button><aside title="Stark">S</aside></header>
 <main><small>TONIGHT’S PICK</small><h1>INTERSTELLAR</h1><div><span>2014　 •　 2h 49m　 •　 Sci-Fi</span><mark>PG-13</mark></div><p>With Earth running out of time, a pilot leaves his family behind to search for a new home among the stars.</p><div><button><i data-lucide="play" fill="currentColor"></i>Watch together</button><button>Play solo</button><button aria-label="Save Interstellar"><i data-lucide="bookmark"></i></button></div></main>
-<div id="jfBar" hidden style="align-items:center"><span id="jfNote"></span><button onclick="refreshFilms()">Refresh library</button></div><div><h2>Featured films</h2><em></em><span>View all</span><i data-lucide="arrow-right"></i></div><article></article>
-<footer></footer><script src="icons.js"></script><script src="hls.light.min.js"></script><script src="calls.js"></script><script src="tracks.js"></script><style>
+<div id="jfBar" hidden style="align-items:center"><span id="jfNote"></span><button onclick="refreshFilms()">Refresh library</button></div><summarybox id="liveRooms" hidden></summarybox><summarybox id="resumeRow" hidden></summarybox><div id="recentHead"><h2>Featured films</h2><em></em><span>View all</span><i data-lucide="arrow-right"></i></div><article></article>
+<summarybox id="collections"></summarybox><footer></footer><script src="dashboard.js"></script><script src="icons.js"></script><script src="hls.light.min.js"></script><script src="calls.js"></script><script src="tracks.js"></script><style>
 body{padding-bottom:82px}button,a,[role=button],article img{cursor:pointer}button:hover,article img:hover{filter:brightness(1.15);outline:1px solid #eee}article img{transition:transform .2s}article img:hover{transform:translateY(-4px)}
 dialog{background:#121212;color:white;border:1px solid #444;border-radius:20px;width:min(94vw,740px);padding:24px;overflow:auto;max-height:94dvh}dialog::backdrop{background:#000c}dialog div{flex-wrap:wrap;margin:12px 0}dialog button{height:43px}dialog article{grid-template-columns:repeat(3,1fr)}dialog p{margin:12px 0}input{min-width:0;flex:1;background:#202020;border:1px solid #555;color:white;border-radius:8px;padding:12px;font:inherit}video{width:100%;max-height:50vh;background:black}#log{max-height:115px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}form{display:flex;gap:8px}#status{font-size:14px;color:#ccc}h2{overflow-wrap:anywhere}dialog:has(video){width:min(95vw,1050px)}[hidden]{display:none!important}
 @media(max-width:1100px){header{gap:14px}b{margin-right:0}h1{font-size:4.7vw}}
@@ -157,6 +157,61 @@ dialog.invited{max-width:420px;padding:26px;background:#111114;border-color:#303
  .viewer .attendance{font-size:12px}
  .viewer .tracks{padding:10px}
 }
+/* Home */
+.jf main{padding:clamp(36px,8vh,90px) 0 24px;min-height:440px}
+.jf main h1{cursor:pointer}
+.jf #jfBar{border-top:1px solid #ffffff14;padding-top:12px;margin:0 0 25px}
+#jfNote{font-size:13px;color:#aaa}
+#jfBar button,.seeGenre,.seeGenre:last-child{height:32px;padding:0 10px;font-size:13px;color:#ceced3;background:transparent;border-color:#ffffff1c}
+#slider{display:flex;align-items:center;gap:4px;margin-top:20px}
+#slider button{backdrop-filter:none;color:#dedee1;background:none;padding:0;border:0;justify-content:center;height:32px;font:13px Arial}
+#slider .slideDot{width:20px}
+.slideDot:after{content:'';height:4px;width:100%;border-radius:8px;background:#ffffff44}
+.slideDot[aria-pressed=true]:after{background:white}
+#slider .pauseSlide{width:32px}
+#slider .filmInfo{padding:0 8px;font-weight:bold}
+#collections,#resumeRow,#liveRooms{display:block}
+#resumeRow,#liveRooms{margin-bottom:34px}
+.genreRail,.continueRail{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 95px)/6);overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#38383b transparent;gap:19px;margin:16px 0 30px;padding:3px 0 8px}
+.genreRail button,.continueRail button{scroll-snap-align:start}
+.continueRail{grid-auto-columns:calc((100% - 57px)/4)}
+button.resumeCard,button.resumeCard:last-child{border:0;background:transparent;padding:0;height:auto;display:block;backdrop-filter:none;text-align:left;color:white;border-radius:10px;min-width:0}
+.still{aspect-ratio:16/9;width:100%;background:#19191e;position:relative;overflow:hidden;border-radius:10px 10px 0 0}
+.still img{position:absolute;inset:0;height:100%;aspect-ratio:auto;border-radius:0}
+.playDot{display:grid;place-items:center;position:absolute;left:12px;bottom:10px;background:#07070ad9;color:white;width:34px;height:34px;border-radius:50%;font-size:12px}
+.playLine{display:block;width:100%;height:4px;border:0;appearance:none;background:#39393d;accent-color:#eee}
+.playLine::-webkit-progress-bar{background:#39393d}
+.playLine::-webkit-progress-value{background:#eee}
+.playLine::-moz-progress-bar{background:#eee}
+.resumeTitle,.remaining{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.resumeTitle{color:#fafafa;font-size:16px;margin:12px 0 4px}
+.remaining{color:#aaa;font:13px Arial}
+.liveLine{margin-top:14px;background:#151518;border:1px solid #303034;border-radius:14px;padding:14px 16px;flex-wrap:wrap}
+.liveTitle{color:white;font-weight:bold;flex:1;overflow-wrap:anywhere}
+.liveTitle:before{content:'';display:inline-block;background:#92d9b4;width:8px;height:8px;border-radius:50%;margin-right:10px}
+.liveLine button{font-size:14px;height:38px}
+.roomState{font-size:13px}
+.filmSheet .filmArt{display:block;aspect-ratio:2.8;overflow:hidden;border-radius:12px}
+.filmArt img{aspect-ratio:auto;height:100%;display:block}
+.filmSheet .facts{gap:10px}
+.filmSheet .facts span{font-size:14px}
+.filmSheet p{max-width:none;font-size:16px}
+.filmSheet dl{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font:14px/1.5 Arial}
+.filmSheet dt{color:#aaa}
+.filmSheet dd{margin:0;overflow-wrap:anywhere}
+.filmSheet .filmButtons{gap:8px;margin:22px 0 0}
+.filmButtons button{padding:0 14px;font-size:14px}
+@media(max-width:850px){
+ .jf main{padding:155px 0 18px;min-height:395px}
+ #slider{justify-content:center;margin-top:8px}
+ .genreRail{grid-auto-columns:30%;gap:10px}
+ .continueRail{grid-auto-columns:min(70%,300px);gap:12px}
+ .liveTitle{flex-basis:100%}
+ .liveLine{gap:10px;justify-content:space-between}
+ .liveLine button{padding:0 9px;font-size:13px}
+ .filmSheet .filmArt{aspect-ratio:2}
+ footer{z-index:5}
+}
 </style>
 <dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" onclick="modal.close()">✕</button></div><summarybox id="panel"></summarybox></dialog>
 <script>
@@ -164,16 +219,18 @@ const $=s=>document.querySelector(s), modal=$('dialog'), panel=$('#panel')
 const titles=['Dune: Part Two','The Dark Knight','Fight Club','The Godfather','Oppenheimer','The Fellowship of the Ring','Interstellar']
 let saved=[],timer,url,epoch=0
 try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
-let closeCall
+let closeCall,finishSolo,departRoom
 function clean(){
+ finishSolo?.();finishSolo=null
  closeCall?.();closeCall=null
- epoch++;clearInterval(timer);modal.classList.remove('screening','cinema','viewer','invited','optionsOpen')
+ departRoom?.();departRoom=null
+ epoch++;clearInterval(timer);modal.classList.remove('filmSheet','screening','cinema','viewer','invited','optionsOpen')
  modal.querySelector('.attendance')?.remove()
  if($('video')){const old=$('video');old.disposeTracks?.();old.pause();old.removeAttribute('src');old.load()}
  if(url)URL.revokeObjectURL(url)
  panel.replaceChildren()
 }
-modal.onclose=clean
+modal.onclose=()=>{clean();if(admin)refreshRooms()}
 function show(title,html){
  clean();$('#heading').textContent=title;panel.innerHTML=html
  if(!modal.open) modal.showModal()
@@ -195,7 +252,7 @@ function cards(node,ids){
 }
 let films=[],featured=null
 function description(f){
- return [f.year, f.minutes?Math.floor(f.minutes/60)+'h '+f.minutes%60+'m':'',...f.genres].filter(Boolean).join('   ·   ')
+ return [f.year, f.minutes?Math.floor(f.minutes/60)+'h '+f.minutes%60+'m':'',...f.genres.slice(0,3)].filter(Boolean).join('   ·   ')
 }
 function jfBookmark(f,btn){
  const marked=saved.includes(f.id)
@@ -230,7 +287,7 @@ function jfCards(node,items){
  }
  if(!items.length)node.textContent='No matching films.'
 }
-async function solo(film){
+async function solo(film,restart=false){
  show(film.title,'<video controls playsinline></video><p id="status">Connecting to Jellyfin…</p>')
  const player=$('video'),note=$('#status')
  const error=()=>note.textContent='Can’t play this file directly. Check Jellyfin or try a browser-compatible MP4.'
@@ -239,18 +296,11 @@ async function solo(film){
    if(!player.isConnected)return
    player.onerror=error
    player.onloadedmetadata=()=>note.textContent='Direct play · Jellyfin'
+   finishSolo=rememberPlayback(player,film,restart)
    trackControls(player,src,{onAudio:alt=>note.textContent=alt?'Jellyfin · Alternate audio':'Direct play · Jellyfin'})
    player.src=src
    player.play().catch(()=>{if(!player.error)note.textContent='Press play to start.'})
  }catch{error()}
-}
-function jfDetails(f){
- show(f.title,'<span id="info"></span><p></p><div><button id="party">Watch together</button><button id="single">Play solo</button><button id="save"></button></div>')
- $('#info').textContent=description(f)
- $('#panel p').textContent=f.overview
- $('#party').onclick=()=>rooms(f)
- $('#single').onclick=()=>solo(f)
- jfBookmark(f,$('#save'))
 }
 async function refreshFilms(){
  const note=$('#jfNote')
@@ -260,26 +310,8 @@ async function refreshFilms(){
    if(result===null){$('#jfBar').hidden=true;return}
    if(!result.length){note.textContent='No Jellyfin movies found. Check your library permissions.';return}
    films=result
-   const f=featured=films.find(x=>x.backdrop)||films[0]
    document.body.classList.add('jf')
-   const hero=$('section')
-   hero.style.setProperty('--art','none')
-   if(f.backdrop){
-     const image=new Image()
-     image.onload=()=>{if(featured===f)hero.style.setProperty('--art','url("'+f.backdrop+'")')}
-     image.src=f.backdrop
-   }
-   $('main small').textContent='FROM YOUR JELLYFIN'
-   $('h1').textContent=f.title
-   $('main span').textContent=description(f)
-   $('main mark').textContent=f.rating||''
-   $('main mark').hidden=!f.rating
-   $('main p').textContent=f.overview
-   $('main button').onclick=()=>rooms(f)
-   $('main button:nth-child(2)').onclick=()=>solo(f)
-   jfBookmark(f,$('main button:last-child'))
-   $('body>div h2').textContent='Recently added'
-   jfCards($('body>article'),films.slice(0,12))
+   buildDashboard()
    note.textContent='Jellyfin · '+films.length+(films.length===1?' film':' films')
  }catch{note.textContent='Jellyfin unavailable. '+(films.length?'Showing last loaded titles.':'Local files are available.')}
 }
@@ -398,6 +430,13 @@ function watch(room,initial){
  if(!owner)modal.classList.add('viewer','cinema')
  room.viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
  closeCall=roomCall(room,v,initial.relay)
+ const depart=()=>fetch('/depart',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({code:room.code,viewer:room.viewer})}).catch(()=>{})
+ window.addEventListener('pagehide',depart)
+ departRoom=()=>{
+   window.removeEventListener('pagehide',depart)
+   depart().then(()=>{if(admin&&!modal.open)refreshRooms()})
+ }
  let isReady=false,previous='',seen=new Set()
  $('#ready').onclick=ev=>{
    isReady=!isReady
@@ -556,7 +595,8 @@ function watch(room,initial){
  busy=true
  try{
  const data=await api('state',{...room,ready:isReady,...(owner&&ready&&!v.switchingTrack?{time:v.currentTime,paused:v.paused||v.readyState<3,revision:rev}:{})})
- if(e===epoch&&!switching)render(data)
+ if(e!==epoch){depart();return}
+ if(!switching)render(data)
  }catch{if(e===epoch)status.textContent='Connection lost. Retrying…'}
  finally{busy=false}
  }
@@ -570,11 +610,12 @@ Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}
  const el=document.createElement('div');el.innerHTML='<i data-lucide="'+icon+'"></i>'+name
  action(el,nav[i]);$('footer').append(el)
 })
-action($('#search'),()=>library());action($('body>div:not(#jfBar) span'),()=>library());action($('header button'),rooms)
+action($('#search'),()=>library());action($('#recentHead span'),()=>library());action($('header button'),rooms)
 action($('main button'),rooms);action($('main button:nth-child(2)'),()=>play())
 action($('main button:last-child'),()=>{save(6);library(true)})
 lucide.createIcons()
 if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
-if(admin&&location.protocol!=='file:'){$('#jfBar').hidden=false;refreshFilms()}
+if(admin&&location.protocol!=='file:'){$('#jfBar').hidden=false;refreshFilms();refreshRooms()
+ setInterval(()=>{if(!document.hidden&&!modal.open)refreshRooms()},6000)}
 if(entry.has('join'))rooms()
 </script></html>
