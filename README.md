@@ -1,5 +1,4 @@
 # AfterHours
-
 Self-hosted watch parties with synchronized playback, chat, and voluntary video handoff on trusted networks.
 
 ## Quick start
