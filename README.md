@@ -1,6 +1,6 @@
 # AfterHours
 
-Self-hosted watch parties with synchronized playback, chat, and voluntary video handoff on trusted networks
+Self-hosted watch parties with synchronized playback, chat, and voluntary video handoff on trusted network.
 
 ## Quick start
 
