@@ -5,7 +5,7 @@
 <section></section><header><b><svg style="width:1.25em;height:auto" viewBox="0 0 40 40" fill="white"><path d="M26 2A19 19 0 1 0 33 34A18 18 0 0 1 26 2"/><path d="M22 11L37 20L22 29Z"/></svg>AfterHours</b><strong>Home</strong><span>Library</span><span>Rooms</span><span>My list</span><em></em><a id="search" aria-label="Search"><i data-lucide="search"></i></a><button><i data-lucide="plus"></i>Create room</button><aside title="Stark">S</aside></header>
 <main><small>TONIGHT’S PICK</small><h1>INTERSTELLAR</h1><div><span>2014　 •　 2h 49m　 •　 Sci-Fi</span><mark>PG-13</mark></div><p>With Earth running out of time, a pilot leaves his family behind to search for a new home among the stars.</p><div><button><i data-lucide="play" fill="currentColor"></i>Watch together</button><button>Play solo</button><button aria-label="Save Interstellar"><i data-lucide="bookmark"></i></button></div></main>
 <div id="jfBar" hidden style="align-items:center"><span id="jfNote"></span><button onclick="refreshFilms()">Refresh library</button></div><div><h2>Featured films</h2><em></em><span>View all</span><i data-lucide="arrow-right"></i></div><article></article>
-<footer></footer><script src="icons.js"></script><script src="hls.light.min.js"></script><script src="tracks.js"></script><style>
+<footer></footer><script src="icons.js"></script><script src="hls.light.min.js"></script><script src="calls.js"></script><script src="tracks.js"></script><style>
 body{padding-bottom:82px}button,a,[role=button],article img{cursor:pointer}button:hover,article img:hover{filter:brightness(1.15);outline:1px solid #eee}article img{transition:transform .2s}article img:hover{transform:translateY(-4px)}
 dialog{background:#121212;color:white;border:1px solid #444;border-radius:20px;width:min(94vw,740px);padding:24px;overflow:auto;max-height:94dvh}dialog::backdrop{background:#000c}dialog div{flex-wrap:wrap;margin:12px 0}dialog button{height:43px}dialog article{grid-template-columns:repeat(3,1fr)}dialog p{margin:12px 0}input{min-width:0;flex:1;background:#202020;border:1px solid #555;color:white;border-radius:8px;padding:12px;font:inherit}video{width:100%;max-height:50vh;background:black}#log{max-height:115px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}form{display:flex;gap:8px}#status{font-size:14px;color:#ccc}h2{overflow-wrap:anywhere}dialog:has(video){width:min(95vw,1050px)}[hidden]{display:none!important}
 @media(max-width:1100px){header{gap:14px}b{margin-right:0}h1{font-size:4.7vw}}
@@ -88,6 +88,21 @@ dialog .tracks,.screening .tracks{display:flex;align-items:end;gap:10px;flex-wra
 .tracks .external input{width:100%;display:block;padding:6px;margin-top:4px;accent-color:white}
 .tracks .pickAudio,.screening .tracks .pickAudio{background:#eee;color:#121212}
 video::cue{color:white;background:rgba(0,0,0,.78)}
+.screening .callBar{padding:10px;background:#161619;border:1px solid #333338;border-radius:14px;margin:10px 0;gap:7px;flex-wrap:wrap}
+.screening .callBar button{padding:0 12px;height:36px;background:#28282d;color:#eee;font-size:13px}
+.screening .callBar .joinCall,.screening .callBar button[aria-pressed=true]{background:#eee;color:#111}
+.screening .callBar .exitCall{color:#ffbcb8;background:#422628}
+.screening .callBar span{font:13px/1.4 Arial;color:#c8c8d0;overflow-wrap:anywhere}
+.screening .mix{width:100%;gap:12px}
+.screening .mix div{flex:1 1 150px;min-width:0;gap:6px}
+.screening .mix input{width:80px;padding:0;accent-color:white}
+.screening .face{position:absolute;display:block;width:min(20%,145px);aspect-ratio:4/3;overflow:hidden;border-radius:14px;border:1px solid #ffffff52;background:#151519;touch-action:none;cursor:move;user-select:none;box-shadow:0 4px 12px #0007}
+.screening .face video{width:100%;height:100%;max-height:none;object-fit:cover}
+.screening .face span{position:absolute;bottom:3px;left:4px;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px Arial;color:white;background:#000a;border-radius:7px;padding:3px 6px}
+.screening .noFaces .face{display:none}
+.screening .picture:fullscreen{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;border-radius:0}
+.screening .picture:fullscreen>video{flex:1;min-height:0;max-height:none;height:0}
+.screening .picture:fullscreen .callBar{width:100%;margin:0;max-height:36vh;overflow:auto}
 </style>
 <dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" onclick="modal.close()">✕</button></div><summarybox id="panel"></summarybox></dialog>
 <script>
@@ -95,7 +110,9 @@ const $=s=>document.querySelector(s), modal=$('dialog'), panel=$('#panel')
 const titles=['Dune: Part Two','The Dark Knight','Fight Club','The Godfather','Oppenheimer','The Fellowship of the Ring','Interstellar']
 let saved=[],timer,url,epoch=0
 try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
+let closeCall
 function clean(){
+ closeCall?.();closeCall=null
  epoch++;clearInterval(timer);modal.classList.remove('screening','cinema')
  if($('video')){const old=$('video');old.disposeTracks?.();old.pause();old.removeAttribute('src');old.load()}
  if(url)URL.revokeObjectURL(url)
@@ -305,10 +322,11 @@ function watch(room,initial){
  <form><input maxlength="300" required aria-label="Message" placeholder="Message the room"><button>Send</button></form>
  </div></div>`+
  (owner||initial.src.startsWith('/screen/')?'':'<details><summary>Volunteer to stream</summary><p>Only if you have the same file and agree to use your bandwidth. Run the share command in README.md on your laptop. Paste the volunteer link below. The room owner decides whether to switch.</p><div><input id="link" placeholder="Volunteer link"><button id="offer">Offer stream</button></div></details>'))
- const v=$('video'),status=$('#status'),e=epoch
+ const v=$('.picture video'),status=$('#status'),e=epoch
  let busy=false,rev=-1,src='',ready=false,latest=initial,logText='',request='',switching=false
  modal.classList.add('screening')
  room.viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
+ closeCall=roomCall(room,v)
  let isReady=false,previous='',seen=new Set()
  $('#ready').onclick=ev=>{
    isReady=!isReady

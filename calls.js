@@ -1,0 +1,236 @@
+// The server exchanges connection descriptions. Each browser owns its capture devices.
+function roomCall(room,movie){
+  const picture=movie.parentElement, bar=document.createElement('div')
+  bar.className='callBar'
+  bar.innerHTML=`
+    <button class="joinCall">Join voice</button>
+    <button hidden class="mic"></button><button hidden class="cam"></button>
+    <button hidden class="hideFaces">Hide bubbles</button>
+    <button hidden class="wide">Call fullscreen</button>
+    <button hidden class="exitCall">Leave call</button>
+    <span role="status"></span><div class="mix" hidden></div>`
+  picture.after(bar)
+  const [join,mic,cam,hide,wide,exit]=bar.querySelectorAll('button')
+  const note=bar.querySelector('span'), mix=bar.querySelector('.mix')
+  const devices={audio:null,video:null}, peers=new Map()
+  let session,preview,closed=false,hidden=false,timer,version=0
+  const payload=(action,id,extra)=>({action,id,code:room.code,viewer:room.viewer,...extra})
+  const send=(action,id,extra)=>api('call',payload(action,id,extra))
+  function controls(){
+    const active=!!session
+    join.hidden=active
+    for(const button of [mic,cam,hide,exit])button.hidden=!active
+    wide.hidden=!active||!picture.requestFullscreen
+    mix.hidden=!active||!peers.size
+    mic.textContent=devices.audio?'Mute mic':'Turn mic on'
+    cam.textContent=devices.video?'Camera off':'Camera on'
+    mic.setAttribute('aria-pressed',!!devices.audio)
+    cam.setAttribute('aria-pressed',!!devices.video)
+    hide.textContent=hidden?'Show bubbles':'Hide bubbles'
+    picture.classList.toggle('noFaces',hidden)
+  }
+  function bubble(name,local){
+    const tile=document.createElement('div')
+    tile.className='face'
+    tile.innerHTML='<video playsinline autoplay muted></video><span></span>'
+    const video=tile.firstChild
+    video.muted=true
+    if(local)video.style.transform='scaleX(-1)'
+    tile.lastChild.textContent=name
+    picture.append(tile)
+    const used=Array.from(picture.querySelectorAll('.face'),el=>el.dataset.slot)
+    let slot=0
+    while(used.includes(String(slot)))slot++
+    tile.dataset.slot=slot
+    tile.style.left=(2+slot*22)+'%'
+    tile.style.top='4%'
+    let dx,dy
+    tile.onpointerdown=e=>{
+      tile.setPointerCapture(e.pointerId)
+      const rect=tile.getBoundingClientRect()
+      dx=e.clientX-rect.left;dy=e.clientY-rect.top
+    }
+    tile.onpointermove=e=>{
+      if(!tile.hasPointerCapture(e.pointerId))return
+      const r=picture.getBoundingClientRect()
+      tile.style.left=100*Math.max(0,Math.min(r.width-tile.offsetWidth,e.clientX-r.left-dx))/r.width+'%'
+      tile.style.top=100*Math.max(0,Math.min(r.height-tile.offsetHeight,e.clientY-r.top-dy))/r.height+'%'
+    }
+    return tile
+  }
+  function setDevice(kind,track){
+    devices[kind]?.stop()
+    devices[kind]=track
+    if(track)track.onended=()=>{if(devices[kind]===track)setDevice(kind,null)}
+    if(kind==='video'&&preview){
+      preview.hidden=!track
+      preview.firstChild.srcObject=track?new MediaStream([track]):null
+    }
+    for(const p of peers.values())p.senders[kind]?.replaceTrack(track).catch(()=>{
+      if(peers.get(p.id)===p)note.textContent='Device switch failed. Leave and rejoin the call.'
+    })
+    controls()
+  }
+  async function toggle(kind,button){
+    if(devices[kind])return setDevice(kind,null)
+    const before=version
+    button.disabled=true
+    try{
+      const audio={echoCancellation:true,noiseSuppression:true,autoGainControl:true}
+      const video={width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15}}
+      const stream=await navigator.mediaDevices.getUserMedia(kind==='audio'?{audio}:{video})
+      const track=stream.getTracks()[0]
+      if(before!==version||!session){track.stop();return}
+      setDevice(kind,track)
+      note.textContent=''
+    }catch{
+      if(before===version)note.textContent=(kind==='audio'?'Microphone':'Camera')+' unavailable. Check browser permissions or choose another device.'
+    }finally{button.disabled=false}
+  }
+  mic.onclick=()=>toggle('audio',mic)
+  cam.onclick=()=>toggle('video',cam)
+  hide.onclick=()=>{hidden=!hidden;controls()}
+  wide.onclick=async()=>{
+    try{
+      if(document.fullscreenElement===picture)await document.exitFullscreen()
+      else await picture.requestFullscreen()
+    }catch{note.textContent='Call fullscreen is unavailable in this browser.'}
+  }
+  function fullscreen(){
+    if(document.fullscreenElement===picture){
+      picture.append(bar);wide.textContent='Exit fullscreen'
+    }else{picture.after(bar);wide.textContent='Call fullscreen'}
+  }
+  document.addEventListener('fullscreenchange',fullscreen)
+  function discard(p){
+    peers.delete(p.id)
+    p.pc.close()
+    p.audio.pause();p.audio.srcObject=null
+    p.tile.firstChild.srcObject=null
+    p.tile.remove();p.row.remove()
+    controls()
+  }
+  function connect(info){
+    const pc=new RTCPeerConnection({iceServers:session.ice})
+    const tile=bubble(info.name,false)
+    const row=document.createElement('div'), audio=new Audio()
+    row.innerHTML='<span></span><input type="range" min="0" max="1" step=".05" value="1"><button hidden>Hear audio</button>'
+    const [label,volume,unlock]=row.children
+    volume.setAttribute('aria-label',info.name+' volume')
+    volume.oninput=()=>audio.volume=Number(volume.value)
+    unlock.onclick=()=>audio.play().then(()=>unlock.hidden=true).catch(()=>unlock.hidden=false)
+    mix.append(row)
+    const p={id:info.id,pc,tile,row,audio,senders:{},label,started:Date.now()}
+    peers.set(info.id,p)
+    if(session.id<info.id)for(const kind of ['audio','video']){
+      const tx=pc.addTransceiver(devices[kind]||kind,{direction:'sendrecv'})
+      p.senders[kind]=tx.sender
+    }
+    pc.ontrack=e=>{
+      if(peers.get(p.id)!==p)return
+      const media=e.track.kind==='audio'?audio:tile.firstChild
+      media.srcObject=new MediaStream([e.track])
+      if(media===audio)unlock.onclick()
+      else media.play().catch(()=>{})
+    }
+    controls()
+    return p
+  }
+  async function negotiate(p,signal,id){
+    const pc=p.pc
+    if(signal)await pc.setRemoteDescription(signal)
+    if(signal?.type==='answer')return
+    if(signal){
+      for(const tx of pc.getTransceivers()){
+        const kind=tx.receiver.track.kind
+        tx.direction='sendrecv'
+        p.senders[kind]=tx.sender
+        await tx.sender.replaceTrack(devices[kind])
+      }
+    }
+    await pc.setLocalDescription(signal?await pc.createAnswer():await pc.createOffer())
+    // Send one complete SDP per direction, including gathered candidates.
+    if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{
+      const timeout=setTimeout(done,5000)
+      function done(){clearTimeout(timeout);pc.onicegatheringstatechange=null;resolve()}
+      pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done()}
+    })
+    p.noRoute=!pc.localDescription.sdp.includes('a=candidate:')
+    if(peers.get(p.id)===p)await send('signal',id,{to:p.id,...pc.localDescription.toJSON()})
+  }
+  function update(list,id){
+    for(const p of peers.values())if(!list.some(x=>x.id===p.id))discard(p)
+    for(const info of list){
+      const p=peers.get(info.id)||connect(info)
+      if(!p.offered&&id<info.id){
+        p.offered=true
+        negotiate(p,null,id).catch(err=>{p.failed=true;console.warn('Call connection failed',err.name)})
+      }
+      if(info.signal&&!p.received){
+        p.received=true
+        negotiate(p,info.signal,id).catch(err=>{p.failed=true;console.warn('Call connection failed',err.name)})
+      }
+      const state=p.pc.connectionState
+      const trouble=p.failed||state==='failed'||(state!=='connected'&&Date.now()-p.started>18000)
+      p.label.textContent=info.name+' · '+(p.noRoute?'No network route · Check WebRTC':trouble?'No connection — rejoin or check network':state==='connected'?(info.mic?'Live':'Muted'):'Connecting…')
+      p.tile.hidden=!info.cam||state!=='connected'
+    }
+  }
+  async function poll(id){
+    if(session?.id!==id)return
+    try{
+      const data=await send('poll',id,{mic:!!devices.audio,cam:!!devices.video,
+        received:Array.from(peers.values()).filter(p=>p.received).map(p=>p.id)})
+      if(session?.id!==id)return
+      update(data.peers,id)
+      session.last=Date.now()
+    }catch{
+      if(session?.id!==id)return
+      if(Date.now()-session.last>10000)return leave('Call disconnected. Join again.')
+    }
+    timer=setTimeout(()=>poll(id),850)
+  }
+  function release(id){
+    fetch('/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload('leave',id)),keepalive:true}).catch(()=>{})
+  }
+  function leave(message=''){
+    version++
+    clearTimeout(timer)
+    if(session)release(session.id)
+    session=null
+    for(const p of peers.values())discard(p)
+    setDevice('audio',null);setDevice('video',null)
+    preview?.remove();preview=null
+    if(document.fullscreenElement===picture)document.exitFullscreen().catch(()=>{})
+    note.textContent=message
+    controls()
+  }
+  exit.onclick=()=>leave()
+  join.onclick=async()=>{
+    const before=version
+    join.disabled=true
+    try{
+      const result=await send('join')
+      if(result.full){note.textContent='Call full · Four people maximum.';return}
+      if(before!==version){release(result.id);return}
+      session={...result,last:Date.now()}
+      preview=bubble('You',true);preview.hidden=true
+      controls()
+      poll(result.id)
+      await toggle('audio',mic)
+    }catch{if(!closed)leave('Could not join. Try again in a moment.')}
+    finally{join.disabled=false}
+  }
+  function stop(){leave()}
+  window.addEventListener('pagehide',stop)
+  if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection){
+    join.disabled=true
+    note.textContent=isSecureContext?'Use a browser with microphone and WebRTC support.':'Open the private HTTPS invite for voice and video.'
+  }else note.textContent='Up to 4 · Camera starts off'
+  return ()=>{
+    closed=true
+    window.removeEventListener('pagehide',stop)
+    document.removeEventListener('fullscreenchange',fullscreen)
+    leave()
+  }
+}

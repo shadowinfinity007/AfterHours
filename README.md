@@ -33,11 +33,11 @@ Keep tabs active. A browser may need a tap to resume or unmute.
 If you only want solo playback, open index.html directly.
 
 ## Privacy and limits
-These servers listen on all IPv4 interfaces on 8765 and 8766. Plain HTTP.
+By default these servers listen on all IPv4 interfaces on 8765 and 8766. Plain HTTP.
 Do not expose them to the internet or forward ports. Use a trusted network.
 Anyone with the room code can join. Anyone with a media link can save the
 file while the server runs. Names are unverified. Avoid sensitive messages.
-Last 50 messages per room in memory. No accounts, voice or video calling.
+Last 50 messages per room in memory. No accounts. Voice and video are optional.
 No automatic metadata lookup. No paid services required.
 
 ## How it works
@@ -104,3 +104,37 @@ Try this build on a spare port with `python3 room.py --port 8768 --jellyfin`. Ex
 Choose **Add audio file** below the player and select a soundtrack from your device. Try MP3 or WAV from the same cut of the film. Format support depends on your browser. Set Delay to 0.5 if the audio is half a second early, or -0.5 if it is half a second late. Use the separate volume slider while movie audio is muted. Choose **Use movie audio** to switch back, or **Replace audio file** to pick another file.
 
 The file stays on your device for this playback only. Each guest chooses their own sound. Closing the player releases the file.
+
+## Voice and video beta
+
+For a two-tab test run `python3 room.py --port 8771 --ip 127.0.0.1`. Add `--jellyfin` for your library. Use headphones. Open the owner link, create a room, copy the guest invite into another tab and join. **Join voice** asks for your microphone. **Camera on** requests the camera separately. Mute and camera off stop their respective capture tracks. Use **Call fullscreen** to keep the call controls and bubbles visible. Native video fullscreen can hide them. Drag a bubble to move it. Hiding bubbles leaves your camera running. Leave call or close the room to stop both devices.
+
+The call has four seats, including the host. Start with voice only on slower connections. Video targets 320 × 240 at 12 fps. Every participant sends a stream to each other participant. Keep the room code private. Anyone who can join the room can join the call, and participants can learn one another's network addresses. No recording is built in.
+
+### Private Tailscale HTTPS invites
+
+For guests on other devices use HTTPS. Check that TCP 8443 is unused in `tailscale serve status` and `tailscale funnel status`. Leave any existing Jellyfin Funnel on 443 alone. On the laptop run:
+
+```sh
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:8771
+```
+
+Allow invited friends access to this laptop on TCP 8443 in your Tailscale policy. Keep access limited to people you trust. Start AfterHours with the HTTPS origin printed by Serve, including the port. Replace the example below.
+
+```sh
+python3 room.py --port 8771 --jellyfin --guest-url https://your-laptop.your-tailnet.ts.net:8443
+```
+
+This mode listens only on loopback. Use the private owner link on the laptop and send guests the new room invite. Keep Tailscale connected. HTTP volunteer handoffs may be blocked on HTTPS. To remove just this test listener, run `sudo tailscale serve --https=8443 off`.
+
+### If you can watch but cannot hear your friends
+
+Check mic permissions, the per-person volume and any Hear audio button. A guest can listen even if mic permission is denied. Leave and rejoin if a connection fails. Keep tabs awake.
+
+Tailscale Serve handles the website and signaling. WebRTC media needs a separate path between each pair of devices. Shared guests may have no route to each other, especially across different home networks. No external ICE server is used by default. If needed, configure your own STUN or TURN service through the AFTERHOURS_ICE environment variable before starting Python. It accepts a JSON array of browser RTCIceServer objects. For example:
+
+```sh
+export AFTERHOURS_ICE='[{"urls":"turn:relay.example.org:3478","username":"temporary-user","credential":"temporary-password"}]'
+```
+
+Replace the example with valid temporary relay credentials. All call participants receive these values. Never use your Jellyfin password or a TURN server signing secret. Avoid committing credentials. TURN can relay media when direct connections fail. No TURN server is bundled.

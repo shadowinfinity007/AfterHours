@@ -2,7 +2,7 @@
 import argparse, secrets, json, re, time, threading, socket, ipaddress, mimetypes
 from pathlib import Path
 from jellyfin import Jellyfin, JellyfinError
-import getpass, http.client
+import os, getpass, http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 root = Path(__file__).resolve().parent
@@ -11,7 +11,12 @@ args.add_argument('--share',type=Path,help='volunteer only this video')
 args.add_argument('--ip',help='your own Wi-Fi IPv4 address')
 args.add_argument('--port',type=int,default=8765,help='room server port')
 args.add_argument('--jellyfin', action='store_true', help='use local Jellyfin on port 8096')
+args.add_argument('--guest-url',help='private HTTPS base URL for guest invites, binds server to loopback')
 opts = args.parse_args()
+ice=json.loads(os.environ.get('AFTERHOURS_ICE','[]'))
+if not isinstance(ice,list):args.error('AFTERHOURS_ICE must be a JSON array')
+if opts.guest_url and (opts.share or not re.fullmatch(r'https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/?',opts.guest_url)):
+    args.error('Choose a private HTTPS origin for the room server')
 jf = Jellyfin() if opts.jellyfin and not opts.share else None
 remote_streams = {}
 if not 1 <= opts.port <= 65535:args.error('Invalid port')
@@ -26,6 +31,7 @@ if not ip:
 ip=str(ipaddress.IPv4Address(ip))
 port=8766 if opts.share else opts.port
 base='http://'+ip+':'+str(port)
+if opts.guest_url:base=opts.guest_url.rstrip('/')
 token=lambda: secrets.token_hex(16)
 admin=token()
 lock=threading.Lock()
@@ -62,7 +68,7 @@ def handle(path,d,local):
             src=publish(f)
         code=secrets.token_hex(5)
         rooms[code]=dict(last=now,key=token(),original=src,src=src,source='Room owner',offer=None,
-                         people={}, reactions=[], messages=[],time=0,paused=True,beat=-100,revision=0,title=title)
+                         people={}, calls={}, reactions=[], messages=[],time=0,paused=True,beat=-100,revision=0,title=title)
         return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code)
     r=rooms[d['code']]
     r['last']=now
@@ -79,6 +85,36 @@ def handle(path,d,local):
         if not re.fullmatch('[a-f0-9]{32}',pid):raise ValueError
         if pid not in people and len(people)>=50:raise ValueError
         people[pid]=dict(seen=now,name=name,owner=owner,ready=d.get('ready') is True)
+    calls=r['calls']
+    for user in list(calls):
+        if now-calls[user]['seen']>15 or user not in people:
+            del calls[user]
+    if path=='/call':
+        if pid not in people:raise ValueError
+        action=d['action']
+        if action=='join':
+            if pid not in calls and len(calls)>=4:return {'full':True}
+            calls[pid]=dict(id=token(),seen=now,inbox={},mic=False,cam=False)
+            return dict(id=calls[pid]['id'],ice=ice)
+        me=calls[pid]
+        if me['id']!=d['id']:raise ValueError
+        if action=='leave':
+            del calls[pid]
+            return {}
+        if action=='signal':
+            dest=next(c for c in calls.values() if c['id']==d['to'] and c!=me)
+            kind=d['type']
+            if kind!=('offer' if me['id']<dest['id'] else 'answer'):raise ValueError
+            if not isinstance(d['sdp'],str) or len(d['sdp'])>48000:raise ValueError
+            dest['inbox']={k:v for k,v in dest['inbox'].items() if any(c['id']==k for c in calls.values())}
+            dest['inbox'][me['id']]=dict(type=kind,sdp=d['sdp'])
+            return {}
+        if action!='poll':raise ValueError
+        for sender in d.get('received',[])[:4]:
+            me['inbox'].pop(sender,None)
+        me.update(seen=now,mic=d.get('mic') is True,cam=d.get('cam') is True)
+        return dict(peers=[dict(id=c['id'],name=people[k]['name'],mic=c['mic'],cam=c['cam'],
+                     signal=me['inbox'].get(c['id'])) for k,c in calls.items() if k!=pid])
     if path=='/react':
         emoji=d['emoji']
         if pid not in people or emoji not in ['😂','❤️','😮','👏','🔥']:raise ValueError
@@ -126,8 +162,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(b)))
         self.end_headers()
         if self.command!='HEAD':self.wfile.write(b)
+    def local(self):
+        return (self.client_address[0]=='127.0.0.1' and
+                self.headers.get('Host') in ('127.0.0.1:'+str(port),'localhost:'+str(port)) and
+                'X-Forwarded-For' not in self.headers)
     def do_GET(self):
-        local=self.client_address[0]=='127.0.0.1'
+        local=self.local()
         match=re.fullmatch(r'(/art/[a-f0-9]{32}/(?:Primary|Backdrop|Solo)|/screen/[a-f0-9]{32})(?:/(.+))?',self.path)
         path,suffix=match.groups() if match else (self.path,None)
         art=re.fullmatch(r'/art/([a-f0-9]{32})/(Primary|Backdrop|Solo)',path)
@@ -155,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:self.send_error(404)
             return
         path=self.path[1:] or 'index.html'
-        if opts.share or path not in ['index.html','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
+        if opts.share or path not in ['index.html','calls.js','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
             return self.send_error(404)
         self.reply((root/path).read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
     do_HEAD=do_GET
@@ -194,11 +234,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length=int(self.headers.get('Content-Length',0))
-            if opts.share or not 0<length<4096 or self.headers.get('Content-Type')!='application/json':raise ValueError
+            if opts.share or not 0<length<(65536 if self.path=='/call' else 4096) or self.headers.get('Content-Type')!='application/json':raise ValueError
             d=json.loads(self.rfile.read(length))
             if not isinstance(d,dict):raise ValueError
             if self.path in ('/catalog','/solo'):
-                if self.client_address[0]!='127.0.0.1' or d.get('admin')!=admin:
+                if not self.local() or d.get('admin')!=admin:
                     return self.send_error(403)
                 if not jf:return self.reply(b'null','application/json')
                 if self.path=='/catalog':
@@ -211,13 +251,13 @@ class Handler(BaseHTTPRequestHandler):
                     path='/art/'+jf.art[item]+'/Solo'
                     result={'src':path}
                 return self.reply(json.dumps(result).encode(),'application/json')
-            with lock:body=json.dumps(handle(self.path,d,self.client_address[0]=='127.0.0.1')).encode()
+            with lock:body=json.dumps(handle(self.path,d,self.local())).encode()
         except (ValueError,TypeError,KeyError,OverflowError,StopIteration):
             return self.send_error(400)
         self.reply(body,'application/json')
 
 if __name__=='__main__':
-    server=ThreadingHTTPServer(('0.0.0.0',port),Handler)
+    server=ThreadingHTTPServer(('127.0.0.1' if opts.guest_url else '0.0.0.0',port),Handler)
     if jf:
         try:
             user=input('Local Jellyfin username: ').strip()
@@ -226,8 +266,8 @@ if __name__=='__main__':
         except (JellyfinError,KeyError,ValueError,OSError,http.client.HTTPException):
             print('Jellyfin login failed. Check your local server and account, then restart. Local mode active.')
             jf=None
-    print('Trusted Wi-Fi only. Ctrl+C stops sharing and clears this session.')
-    if ip=='127.0.0.1':print('Local test only. For Wi-Fi add --ip followed by your own LAN IPv4 address.')
+    print('Private networks only. Ctrl+C stops sharing and clears this session.')
+    if not opts.guest_url and ip=='127.0.0.1':print('Local test only. For Wi-Fi add --ip followed by your own LAN IPv4 address.')
     if opts.share:
         if not valid(opts.share):args.error('Choose one MP4, WebM, M4V or OGV file.')
         print('Volunteer link (keep private):',base+publish(opts.share),flush=True)
