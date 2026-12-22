@@ -124,20 +124,53 @@ class Jellyfin:
                     handler.wfile.write(chunk)
 
     def track_info(self, item):
-        info = self.read('/Items/'+item+'/PlaybackInfo?'+urlencode({'userId':self.user}))
-        sources = info.get('MediaSources') or []
-        if not sources:
-            raise JellyfinError('No source')
-        source = next((s for s in sources if s.get('Id') == item),sources[0])
-        sid = source['Id']
-        if not re.fullmatch('[a-fA-F0-9-]{32,36}',sid):
-            raise JellyfinError('Invalid source')
+        # Some servers return partial streams in PlaybackInfo. Compare the
+        # matching library item only, never combine different movie versions.
+        def same(a, b):
+            return str(a).replace('-', '').lower() == str(b).replace('-', '').lower()
+
+        def preferred(data):
+            sources = data.get('MediaSources') or []
+            return next((s for s in sources if same(s.get('Id'), item)),
+                        sources[0] if sources else {})
+
+        recoverable = (JellyfinError, ValueError, OSError, http.client.HTTPException)
+        try:
+            source = preferred(self.read('/Items/'+item+'/PlaybackInfo?'+urlencode({'userId':self.user})))
+        except recoverable:
+            source = {}
+        streams = source.get('MediaStreams') or []
+        if sum(x.get('Type') == 'Audio' for x in streams) < 2 or not any(
+                x.get('Type') == 'Subtitle' for x in streams):
+            try:
+                result = self.read('/Items?'+urlencode(dict(userId=self.user, ids=item,
+                                   fields='MediaSources,MediaStreams', limit=1)))
+                movie = next((x for x in result.get('Items', []) if same(x.get('Id'),item)), {})
+                target = source.get('Id') or preferred(movie).get('Id') or item
+                detail = next((x for x in movie.get('MediaSources') or []
+                               if same(x.get('Id'),target)), {})
+                if not source:
+                    source = detail or movie
+                extra = detail.get('MediaStreams') or []
+                if same(target,item) or len(movie.get('MediaSources') or []) == 1 and detail:
+                    extra = extra + (movie.get('MediaStreams') or [])
+                streams = streams + extra
+            except recoverable:
+                if not streams:
+                    raise JellyfinError('Track lookup failed')
+        sid = source.get('Id') or item
+        if not re.fullmatch('[a-fA-F0-9-]{32,36}',sid) or not streams:
+            raise JellyfinError('Missing source or stream metadata')
+        seen = set()
         tracks = {'Audio':[], 'Subtitle':[]}
-        for stream in source.get('MediaStreams') or []:
+        for stream in streams:
             kind = stream.get('Type')
             index = stream.get('Index')
             if kind not in tracks or type(index) is not int or index < 0:
                 continue
+            if (kind,index) in seen:
+                continue
+            seen.add((kind,index))
             codec = (stream.get('Codec') or '').lower()
             text = stream.get('IsTextSubtitleStream') or codec in (
                 'srt','subrip','webvtt','vtt','mov_text','ass','ssa','text','ttml')
@@ -145,6 +178,11 @@ class Jellyfin:
             title = stream.get('DisplayTitle') or stream.get('Title') or lang
             tracks[kind].append(dict(index=index,lang=lang,title=title,
                                      usable=bool(kind=='Audio' or text)))
+        for options in tracks.values():
+            labels = [t['title'] for t in options]
+            for t in options:
+                if labels.count(t['title']) > 1 or t['title']=='und':
+                    t['title'] = (t['title'] if t['title']!='und' else 'Track') + ' · ' + str(t['index'])
         return sid,tracks
 
     def track_request(self, handler, item, suffix):
