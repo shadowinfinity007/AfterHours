@@ -62,3 +62,27 @@ Run `python3 room.py --port 8767` from this checkout and open the new owner link
 - Tap **I’m ready** in both tabs. The host decides when to press play. Ready status is a signal and does not start the video.
 - Send a reaction and try **Cinema mode**. This hides the chat and viewer list for you alone.
 - The port option changes the listening port. The IP option only changes the address in invites. Existing Tailscale rules for port 8765 do not automatically cover 8767. Keep this test private.
+
+## Jellyfin preview
+
+Keep Jellyfin running on this laptop at http://127.0.0.1:8096 with its default base path. Start a separate test instance in this folder.
+
+```sh
+python3 room.py --port 8767 --jellyfin
+```
+
+Enter a Jellyfin username and password at the terminal prompts. Use a dedicated non-admin user with playback permission and access only to movies you plan to show. The client keeps its session in memory. No API key, config file or Python packages are needed. Ctrl+C stops the server and requests logout.
+
+Open the full owner link on the same laptop. Recently added shows up to 12 movies. Library searches the whole loaded movie list. Use Refresh library after adding titles. My list is per browser. A failed refresh keeps the previous list, but playback still needs Jellyfin online.
+
+Choose a poster, then Play solo or Watch together. Use the guest invite in a second tab to test a room. Guests can stream the chosen movie without a Jellyfin account. Keep invites and stream URLs private. Anyone who gets a working stream URL can save the movie while the session is running. Stop the server to revoke all links. Avoid exposing this prototype via public tunnels.
+
+Direct play passes the original file through the laptop with byte-range support. No transcoding, Jellyfin progress sync or subtitle track selection yet. Try H.264/AAC MP4 or WebM first. Volunteer handoff is only for local files.
+
+For existing Tailscale guest rules on TCP 8765, stop the previous AfterHours server before running the following command in this new folder. This ends old rooms. Leave Jellyfin alone.
+
+```sh
+python3 room.py --jellyfin --ip "$(tailscale ip -4)"
+```
+
+Use the new owner link and create a fresh invite. The guest label in the terminal can refer to either a LAN or Tailscale IP. Starting without --jellyfin keeps local-only movie selection.

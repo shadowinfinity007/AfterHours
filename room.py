@@ -1,6 +1,8 @@
 """AfterHours Home. Trusted Wi-Fi only. Python 3.8+ standard library."""
 import argparse, secrets, json, re, time, threading, socket, ipaddress, mimetypes
 from pathlib import Path
+from jellyfin import Jellyfin, JellyfinError
+import getpass, http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 root = Path(__file__).resolve().parent
@@ -8,7 +10,10 @@ args = argparse.ArgumentParser()
 args.add_argument('--share',type=Path,help='volunteer only this video')
 args.add_argument('--ip',help='your own Wi-Fi IPv4 address')
 args.add_argument('--port',type=int,default=8765,help='room server port')
+args.add_argument('--jellyfin', action='store_true', help='use local Jellyfin on port 8096')
 opts = args.parse_args()
+jf = Jellyfin() if opts.jellyfin and not opts.share else None
+remote_streams = {}
 if not 1 <= opts.port <= 65535:args.error('Invalid port')
 ip = opts.ip
 if not ip:
@@ -36,17 +41,31 @@ def publish(f):
     return path
 def handle(path,d,local):
     now=time.monotonic()
+    for code, room in list(rooms.items()):
+        if now-room['last'] > 6*3600:
+            remote_streams.pop(room['original'], None)
+            streams.pop(room['original'], None)
+            del rooms[code]
     if path in ('/movies','/create'):
         if not local or d.get('admin')!=admin: raise ValueError
         files=movies()
         if path=='/movies': return [f.name for f in files]
-        f=next(f for f in files if f.name==d['movie'])
+        if d.get('jellyfin'):
+            item=d['jellyfin']
+            if not jf or item not in jf.items:raise ValueError
+            title=jf.items[item]['title']
+            src='/screen/'+token()
+            remote_streams[src]=item
+        else:
+            f=next(f for f in files if f.name==d['movie'])
+            title=f.name
+            src=publish(f)
         code=secrets.token_hex(5)
-        src=publish(f)
-        rooms[code]=dict(key=token(),original=src,src=src,source='Room owner',offer=None,
-                         people={}, reactions=[], messages=[],time=0,paused=True,beat=-100,revision=0,title=f.name)
+        rooms[code]=dict(last=now,key=token(),original=src,src=src,source='Room owner',offer=None,
+                         people={}, reactions=[], messages=[],time=0,paused=True,beat=-100,revision=0,title=title)
         return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code)
     r=rooms[d['code']]
+    r['last']=now
     owner=d.get('key')==r['key']
     name=str(d.get('name','Guest')).strip()[:24] or 'Guest'
     # Each tab sends a heartbeat. Never send its private ID to other viewers.
@@ -67,7 +86,7 @@ def handle(path,d,local):
     elif path=='/chat':
         msg=str(d['text']).strip()[:300]
         if msg:r['messages']=(r['messages']+[name+' · '+msg])[-50:]
-    elif path=='/offer' and not owner:
+    elif path=='/offer' and not owner and r['original'] not in remote_streams:
         url=d['url'].strip()
         m=re.fullmatch(r'http://([0-9.]+):8766/media/[0-9a-f]{32}/([0-9]+)',url)
         if not m or m[2]!=r['original'].split('/')[-1]: raise ValueError
@@ -108,6 +127,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command!='HEAD':self.wfile.write(b)
     def do_GET(self):
+        local=self.client_address[0]=='127.0.0.1'
+        art=re.fullmatch(r'/art/([a-f0-9]{32})/(Primary|Backdrop|Solo)',self.path)
+        if jf and (art or self.path.startswith('/screen/')):
+            kind=None
+            if art and local:
+                kind=None if art[2]=='Solo' else art[2]
+                item=next((i for i,k in jf.art.copy().items() if k==art[1] and i in jf.items),None)
+            else:
+                item=remote_streams.get(self.path)
+            if not item:return self.send_error(404)
+            try:jf.relay(self,item,kind)
+            except JellyfinError:self.send_error(502)
+            except (OSError,http.client.HTTPException):self.close_connection=True
+            return
         f=streams.get(self.path)
         if f:
             try:self.video(f)
@@ -157,6 +190,20 @@ class Handler(BaseHTTPRequestHandler):
             if opts.share or not 0<length<4096 or self.headers.get('Content-Type')!='application/json':raise ValueError
             d=json.loads(self.rfile.read(length))
             if not isinstance(d,dict):raise ValueError
+            if self.path in ('/catalog','/solo'):
+                if self.client_address[0]!='127.0.0.1' or d.get('admin')!=admin:
+                    return self.send_error(403)
+                if not jf:return self.reply(b'null','application/json')
+                if self.path=='/catalog':
+                    try:result=jf.catalog()
+                    except (OSError,ValueError,TypeError,KeyError,JellyfinError,http.client.HTTPException):
+                        return self.send_error(502)
+                else:
+                    item=d['item']
+                    if item not in jf.items:raise ValueError
+                    path='/art/'+jf.art[item]+'/Solo'
+                    result={'src':path}
+                return self.reply(json.dumps(result).encode(),'application/json')
             with lock:body=json.dumps(handle(self.path,d,self.client_address[0]=='127.0.0.1')).encode()
         except (ValueError,TypeError,KeyError,OverflowError,StopIteration):
             return self.send_error(400)
@@ -164,6 +211,14 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     server=ThreadingHTTPServer(('0.0.0.0',port),Handler)
+    if jf:
+        try:
+            user=input('Local Jellyfin username: ').strip()
+            jf.login(user,getpass.getpass('Jellyfin password (hidden): '))
+            print('Signed in. Open the owner link to load your library.')
+        except (JellyfinError,KeyError,ValueError,OSError,http.client.HTTPException):
+            print('Jellyfin login failed. Check your local server and account, then restart. Local mode active.')
+            jf=None
     print('Trusted Wi-Fi only. Ctrl+C stops sharing and clears this session.')
     if ip=='127.0.0.1':print('Local test only. For Wi-Fi add --ip followed by your own LAN IPv4 address.')
     if opts.share:
@@ -171,7 +226,9 @@ if __name__=='__main__':
         print('Volunteer link (keep private):',base+publish(opts.share),flush=True)
     else:
         print('Owner link (open on this laptop only): http://127.0.0.1:'+str(port)+'/#owner='+admin)
-        print('Guests on Wi-Fi:',base,flush=True)
+        print('Guest address:',base,flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
-    finally:server.server_close()
+    finally:
+        server.server_close()
+        if jf:jf.logout()
