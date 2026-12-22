@@ -12,7 +12,10 @@ args.add_argument('--ip',help='your own Wi-Fi IPv4 address')
 args.add_argument('--port',type=int,default=8765,help='room server port')
 args.add_argument('--jellyfin', action='store_true', help='use local Jellyfin on port 8096')
 args.add_argument('--guest-url',help='private HTTPS base URL for guest invites, binds server to loopback')
+args.add_argument('--relay',action='store_true',help='relay call media in memory over the private room connection')
 opts = args.parse_args()
+if opts.relay and not opts.guest_url and opts.ip!='127.0.0.1':
+    args.error('Relay requires --guest-url for HTTPS or --ip 127.0.0.1 for a local test')
 ice=json.loads(os.environ.get('AFTERHOURS_ICE','[]'))
 if not isinstance(ice,list):args.error('AFTERHOURS_ICE must be a JSON array')
 if opts.guest_url and (opts.share or not re.fullmatch(r'https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/?',opts.guest_url)):
@@ -45,6 +48,43 @@ def publish(f):
     path='/media/'+token()+'/'+str(f.stat().st_size)
     streams[path]=f
     return path
+def relay(calls,people,pid,d,now):
+    me=calls[pid]
+    if me['id']!=d['id']:raise ValueError
+    audio,image,ack=d['audio'],d['image'],d['ack']
+    if not isinstance(ack,dict):raise ValueError
+    for data,limit in ((audio,18000),(image,64000)):
+        if not isinstance(data,str) or len(data)>limit or not re.fullmatch('[a-zA-Z0-9+/]*={0,2}',data):
+            raise ValueError
+    me.update(seen=now,mic=d['mic'] is True,cam=d['cam'] is True)
+    me['seq']+=1
+    if not me['mic']:me['frames'].clear()
+    if me['mic'] and audio:
+        me['frames']=(me['frames']+[(now,me['seq'],audio)])[-6:]
+    if not me['cam']:me.pop('picture',None)
+    elif image:me['picture']=(now,me['seq'],image)
+    result=[]
+    for user,c in calls.items():
+        if user==pid:continue
+        last=ack.get(c['id'],0)
+        if not isinstance(last,int):raise ValueError
+        at,seq,pic=c.get('picture',(0,0,''))
+        result.append(dict(id=c['id'],name=people[user]['name'],mic=c['mic'],cam=c['cam'],
+                           seq=c['seq'],image=pic if seq>last and at>=me['joined'] and now-at<1 else '',
+                           audio=[a for t,n,a in c['frames'] if n>last and t>=me['joined'] and now-t<.65]))
+    return dict(peers=result)
+
+class RoomServer(ThreadingHTTPServer):
+    def service_actions(self):
+        super().service_actions()
+        if not opts.relay:return
+        now=time.monotonic()
+        with lock:
+            for room in rooms.values():
+                for c in room['calls'].values():
+                    c['frames']=[f for f in c['frames'] if now-f[0]<.65]
+                    if 'picture' in c and now-c['picture'][0]>1:c.pop('picture')
+
 def handle(path,d,local):
     now=time.monotonic()
     for code, room in list(rooms.items()):
@@ -89,18 +129,23 @@ def handle(path,d,local):
     for user in list(calls):
         if now-calls[user]['seen']>15 or user not in people:
             del calls[user]
-    if path=='/call':
+    if path in ('/call','/relay'):
         if pid not in people:raise ValueError
         action=d['action']
+        if path=='/relay':
+            if not opts.relay or action!='media':raise ValueError
+            return relay(calls,people,pid,d,now)
         if action=='join':
+            if opts.relay and d.get('relay') is not True:raise ValueError
             if pid not in calls and len(calls)>=4:return {'full':True}
-            calls[pid]=dict(id=token(),seen=now,inbox={},mic=False,cam=False)
+            calls[pid]=dict(id=token(),joined=now,seen=now,inbox={},mic=False,cam=False,seq=0,frames=[])
             return dict(id=calls[pid]['id'],ice=ice)
         me=calls[pid]
         if me['id']!=d['id']:raise ValueError
         if action=='leave':
             del calls[pid]
             return {}
+        if opts.relay:raise ValueError
         if action=='signal':
             dest=next(c for c in calls.values() if c['id']==d['to'] and c!=me)
             kind=d['type']
@@ -143,7 +188,7 @@ def handle(path,d,local):
             if 0<=pos<1e6:r.update(time=pos,paused=bool(d['paused']),beat=now)
     else:raise ValueError
     age=now-r['beat']
-    return dict(src=r['src'],title=r['title'],source=r['source'],revision=r['revision'],
+    return dict(relay=opts.relay,src=r['src'],title=r['title'],source=r['source'],revision=r['revision'],
                 people=[dict(name=x['name'],owner=x['owner'],ready=x['ready']) for x in people.values()],
                 reactions=[dict(id=x['id'],name=x['name'],emoji=x['emoji']) for x in r['reactions']],
                 offer=r['offer'] if owner else None,messages=r['messages'],
@@ -195,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:self.send_error(404)
             return
         path=self.path[1:] or 'index.html'
-        if opts.share or path not in ['index.html','calls.js','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
+        if opts.share or path not in ['index.html','calls.js','mic.js','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
             return self.send_error(404)
         self.reply((root/path).read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
     do_HEAD=do_GET
@@ -234,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length=int(self.headers.get('Content-Length',0))
-            if opts.share or not 0<length<(65536 if self.path=='/call' else 4096) or self.headers.get('Content-Type')!='application/json':raise ValueError
+            if opts.share or not 0<length<(98304 if self.path=='/relay' else 65536 if self.path=='/call' else 4096) or self.headers.get('Content-Type')!='application/json':raise ValueError
             d=json.loads(self.rfile.read(length))
             if not isinstance(d,dict):raise ValueError
             if self.path in ('/catalog','/solo'):
@@ -257,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(body,'application/json')
 
 if __name__=='__main__':
-    server=ThreadingHTTPServer(('127.0.0.1' if opts.guest_url else '0.0.0.0',port),Handler)
+    server=RoomServer(('127.0.0.1' if opts.guest_url or opts.relay else '0.0.0.0',port),Handler)
     if jf:
         try:
             user=input('Local Jellyfin username: ').strip()

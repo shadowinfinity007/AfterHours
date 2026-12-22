@@ -97,7 +97,7 @@ video::cue{color:white;background:rgba(0,0,0,.78)}
 .screening .mix div{flex:1 1 150px;min-width:0;gap:6px}
 .screening .mix input{width:80px;padding:0;accent-color:white}
 .screening .face{position:absolute;display:block;width:min(20%,145px);aspect-ratio:4/3;overflow:hidden;border-radius:14px;border:1px solid #ffffff52;background:#151519;touch-action:none;cursor:move;user-select:none;box-shadow:0 4px 12px #0007}
-.screening .face video{width:100%;height:100%;max-height:none;object-fit:cover}
+.screening .face img,.screening .face video{width:100%;height:100%;max-height:none;object-fit:cover}
 .screening .face span{position:absolute;bottom:3px;left:4px;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px Arial;color:white;background:#000a;border-radius:7px;padding:3px 6px}
 .screening .noFaces .face{display:none}
 .screening .picture:fullscreen{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;border-radius:0}
@@ -326,7 +326,7 @@ function watch(room,initial){
  let busy=false,rev=-1,src='',ready=false,latest=initial,logText='',request='',switching=false
  modal.classList.add('screening')
  room.viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
- closeCall=roomCall(room,v)
+ closeCall=roomCall(room,v,initial.relay)
  let isReady=false,previous='',seen=new Set()
  $('#ready').onclick=ev=>{
    isReady=!isReady

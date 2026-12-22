@@ -109,7 +109,7 @@ The file stays on your device for this playback only. Each guest chooses their o
 
 For a two-tab test run `python3 room.py --port 8771 --ip 127.0.0.1`. Add `--jellyfin` for your library. Use headphones. Open the owner link, create a room, copy the guest invite into another tab and join. **Join voice** asks for your microphone. **Camera on** requests the camera separately. Mute and camera off stop their respective capture tracks. Use **Call fullscreen** to keep the call controls and bubbles visible. Native video fullscreen can hide them. Drag a bubble to move it. Hiding bubbles leaves your camera running. Leave call or close the room to stop both devices.
 
-The call has four seats, including the host. Start with voice only on slower connections. Video targets 320 × 240 at 12 fps. Every participant sends a stream to each other participant. Keep the room code private. Anyone who can join the room can join the call, and participants can learn one another's network addresses. No recording is built in.
+Default WebRTC mode has four seats, including the host. Start with voice only on slower connections. Video targets 320 × 240 at 12 fps. Every participant sends a stream to each other participant. Keep the room code private. Anyone who can join the room can join the call, and participants can learn one another's network addresses. No recording is built in.
 
 ### Private Tailscale HTTPS invites
 
@@ -138,3 +138,17 @@ export AFTERHOURS_ICE='[{"urls":"turn:relay.example.org:3478","username":"tempor
 ```
 
 Replace the example with valid temporary relay credentials. All call participants receive these values. Never use your Jellyfin password or a TURN server signing secret. Avoid committing credentials. TURN can relay media when direct connections fail. No TURN server is bundled.
+
+### Laptop relay mode for “No connection”
+
+If friends can enter a room but direct calls fail, stop AfterHours with Ctrl+C and restart with the same private HTTPS origin and the extra `--relay` option. Create a new room and send the new guest invite. Every participant should see **Join voice · Relay**.
+
+```sh
+python3 room.py --port 8771 --jellyfin --guest-url https://your-laptop.your-tailnet.ts.net:8443 --relay
+```
+
+For a test on one laptop use `python3 room.py --port 8771 --ip 127.0.0.1 --relay`. The relay binds to loopback. For remote guests keep the existing private HTTPS proxy pointing to port 8771. No extra ports or ICE servers are required.
+
+In this mode the host laptop can read call audio and pictures. Use it only with trusted participants. Call media travels over the same connection as the room, with short buffers in server memory and no media recording to disk by the application. It is not end-to-end encrypted between viewers. Joining the room alone does not join the call.
+
+Relay mode supports four callers. It trades quality for connectivity, with mono speech, small JPEG frames at up to about five per second, and some extra delay. Keep the tab active. Start with microphones and headphones, then try one camera. If movie playback stutters, turn cameras off. Hiding bubbles only affects the display. Start without `--relay` to return to direct WebRTC calls.

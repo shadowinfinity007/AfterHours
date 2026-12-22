@@ -1,5 +1,6 @@
 // The server exchanges connection descriptions. Each browser owns its capture devices.
-function roomCall(room,movie){
+function roomCall(room,movie,relay=false){
+  let bridge
   const picture=movie.parentElement, bar=document.createElement('div')
   bar.className='callBar'
   bar.innerHTML=`
@@ -61,6 +62,7 @@ function roomCall(room,movie){
   function setDevice(kind,track){
     devices[kind]?.stop()
     devices[kind]=track
+    if(kind==='audio')bridge?.capture(track)
     if(track)track.onended=()=>{if(devices[kind]===track)setDevice(kind,null)}
     if(kind==='video'&&preview){
       preview.hidden=!track
@@ -104,14 +106,15 @@ function roomCall(room,movie){
   document.addEventListener('fullscreenchange',fullscreen)
   function discard(p){
     peers.delete(p.id)
-    p.pc.close()
+    p.pc?.close()
+    p.gain?.disconnect()
     p.audio.pause();p.audio.srcObject=null
     p.tile.firstChild.srcObject=null
     p.tile.remove();p.row.remove()
     controls()
   }
   function connect(info){
-    const pc=new RTCPeerConnection({iceServers:session.ice})
+    const pc=relay?null:new RTCPeerConnection({iceServers:session.ice})
     const tile=bubble(info.name,false)
     const row=document.createElement('div'), audio=new Audio()
     row.innerHTML='<span></span><input type="range" min="0" max="1" step=".05" value="1"><button hidden>Hear audio</button>'
@@ -122,6 +125,11 @@ function roomCall(room,movie){
     mix.append(row)
     const p={id:info.id,pc,tile,row,audio,senders:{},label,started:Date.now()}
     peers.set(info.id,p)
+    if(relay){
+      bridge.attach(p,volume,unlock)
+      controls()
+      return p
+    }
     if(session.id<info.id)for(const kind of ['audio','video']){
       const tx=pc.addTransceiver(devices[kind]||kind,{direction:'sendrecv'})
       p.senders[kind]=tx.sender
@@ -162,6 +170,10 @@ function roomCall(room,movie){
     for(const p of peers.values())if(!list.some(x=>x.id===p.id))discard(p)
     for(const info of list){
       const p=peers.get(info.id)||connect(info)
+      if(relay){
+        bridge.receive(p,info)
+        continue
+      }
       if(!p.offered&&id<info.id){
         p.offered=true
         negotiate(p,null,id).catch(err=>{p.failed=true;console.warn('Call connection failed',err.name)})
@@ -197,6 +209,8 @@ function roomCall(room,movie){
     version++
     clearTimeout(timer)
     if(session)release(session.id)
+    bridge?.close()
+    bridge=null
     session=null
     for(const p of peers.values())discard(p)
     setDevice('audio',null);setDevice('video',null)
@@ -210,22 +224,35 @@ function roomCall(room,movie){
     const before=version
     join.disabled=true
     try{
-      const result=await send('join')
-      if(result.full){note.textContent='Call full · Four people maximum.';return}
+      if(relay){
+        bridge=callRelay()
+        await bridge.open()
+        if(version!==before)return
+      }
+      const result=await send('join',undefined,{relay})
+      if(result.full)return leave('Call full · Four people maximum.')
       if(before!==version){release(result.id);return}
       session={...result,last:Date.now()}
       preview=bubble('You',true);preview.hidden=true
       controls()
-      poll(result.id)
+      if(relay)bridge.run(payload('media',result.id),devices,preview.firstChild,
+        list=>update(list,result.id),leave)
+      else poll(result.id)
       await toggle('audio',mic)
-    }catch{if(!closed)leave('Could not join. Try again in a moment.')}
+    }catch{if(!closed)leave('Could not join. Check the room and reload in a current browser.')}
     finally{join.disabled=false}
   }
   function stop(){leave()}
   window.addEventListener('pagehide',stop)
-  if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection){
+  if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||(relay?!window.AudioWorkletNode:!window.RTCPeerConnection)){
     join.disabled=true
     note.textContent=isSecureContext?'Use a browser with microphone and WebRTC support.':'Open the private HTTPS invite for voice and video.'
+  }else if(relay){
+    join.textContent='Join voice · Relay'
+    const badge=document.createElement('span')
+    badge.textContent='Call audio and video pass through the host laptop.'
+    bar.insertBefore(badge,note)
+    note.textContent='Camera starts off'
   }else note.textContent='Up to 4 · Camera starts off'
   return ()=>{
     closed=true
@@ -233,4 +260,117 @@ function roomCall(room,movie){
     document.removeEventListener('fullscreenchange',fullscreen)
     leave()
   }
+}
+
+// Private room transport for networks where browsers cannot reach each other.
+function callRelay(){
+  const ctx=new AudioContext(), canvas=document.createElement('canvas')
+  canvas.width=256;canvas.height=192
+  const draw=canvas.getContext('2d')
+  let source,node,stopped=false,timer,request,lastImage=0,ack={}
+  let pending=[],sum=0,count=0,phase=0
+  async function open(){
+    await ctx.resume()
+    await ctx.audioWorklet.addModule('/mic.js')
+  }
+  function capture(track){
+    source?.disconnect()
+    if(node){node.port.onmessage=null;node.disconnect()}
+    source=node=null
+    pending=[];sum=count=phase=0
+    if(!track)return
+    source=ctx.createMediaStreamSource(new MediaStream([track]))
+    node=new AudioWorkletNode(ctx,'room-mic',{channelCount:1,channelCountMode:'explicit'})
+    node.port.onmessage=e=>{
+      for(const x of e.data){
+        sum+=x;count++;phase+=16000
+        if(phase>=ctx.sampleRate){
+          phase-=ctx.sampleRate
+          pending.push(Math.max(-32767,Math.min(32767,Math.round(sum/count*32767))))
+          sum=count=0
+        }
+      }
+      if(pending.length>6400)pending=pending.slice(-6400)
+    }
+    source.connect(node).connect(ctx.destination)
+  }
+  function attach(p,volume,unlock){
+    p.gain=ctx.createGain()
+    p.gain.connect(ctx.destination)
+    p.next=0
+    volume.oninput=()=>p.gain.gain.value=Number(volume.value)
+    unlock.onclick=()=>ctx.resume()
+    p.image=document.createElement('img')
+    p.image.alt=''
+    p.tile.firstChild.replaceWith(p.image)
+    p.tile.hidden=true
+  }
+  function receive(p,info){
+    p.row.lastChild.hidden=ctx.state==='running'
+    p.label.textContent=info.name+' · '+(info.mic?'Mic on':'Muted')
+    if(info.image){
+      p.image.src='data:image/jpeg;base64,'+info.image
+      p.imageAt=performance.now()
+    }
+    if(!info.cam)p.image.removeAttribute('src')
+    p.tile.hidden=!info.cam||!p.image.hasAttribute('src')||performance.now()-p.imageAt>1300
+    if(ctx.state!=='running')return
+    for(const chunk of info.audio){
+      try{
+        const bytes=Uint8Array.from(atob(chunk),c=>c.charCodeAt(0))
+        const samples=new Int16Array(bytes.buffer)
+        if(!samples.length||p.next>ctx.currentTime+.65)continue
+        const buffer=ctx.createBuffer(1,samples.length,16000)
+        const channel=buffer.getChannelData(0)
+        for(let i=0;i<samples.length;i++)channel[i]=samples[i]/32768
+        const player=ctx.createBufferSource()
+        player.buffer=buffer
+        player.connect(p.gain)
+        if(p.next<ctx.currentTime+.005)p.next=ctx.currentTime+.14
+        player.start(p.next)
+        p.next+=buffer.duration
+      }catch{/* Ignore a malformed block from another participant. */}
+    }
+  }
+  function run(base,devices,video,update,leave){
+    let last=performance.now()
+    async function exchange(){
+      if(stopped)return
+      const now=performance.now()
+      request=new AbortController()
+      const timeout=setTimeout(()=>request?.abort(),3000)
+      try{
+        let image=''
+        if(devices.video&&video.readyState>=2&&now-lastImage>=190){
+          draw.drawImage(video,0,0,canvas.width,canvas.height)
+          image=canvas.toDataURL('image/jpeg',.48).split(',')[1]
+          if(image.length>64000)image=''
+          lastImage=now
+        }
+        const pcm=new Int16Array(pending)
+        pending=[]
+        const audio=btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)))
+        const response=await fetch('/relay',{method:'POST',signal:request.signal,
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({...base,ack,
+            mic:!!devices.audio,cam:!!devices.video,audio,image})})
+        if(!response.ok)throw Error()
+        const {peers}=await response.json()
+        if(stopped)return
+        update(peers)
+        ack=Object.fromEntries(peers.map(p=>[p.id,p.seq]))
+        last=performance.now()
+      }catch{
+        if(!stopped&&performance.now()-last>8000)return leave('Relay connection lost. Join again.')
+      }finally{clearTimeout(timeout)}
+      if(!stopped)timer=setTimeout(exchange,Math.max(10,110-(performance.now()-now)))
+    }
+    exchange()
+  }
+  function close(){
+    stopped=true
+    request?.abort();clearTimeout(timer)
+    capture(null)
+    ctx.close().catch(()=>{})
+  }
+  return {open,attach,capture,receive,run,close}
 }
