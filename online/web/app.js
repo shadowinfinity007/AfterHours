@@ -70,13 +70,11 @@ function rooms(){
    '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
    '<div id="hostZone" hidden><label for="movie">Choose a movie from your device</label>'+
    '<input type="file" id="movie" accept="video/*">'+
-   '<input id="hostKey" type="password" autocomplete="off" aria-label="Private host key" placeholder="Private host key" hidden>'+
    '<select aria-label="Movie connection" id="mode"><option value="direct">WebRTC</option></select>'+
    '<button id="create">Create room</button></div>'+
    '<div id="joinZone" class="bar"><input id="code" aria-label="Room invite" placeholder="Paste invite or code"><button id="join">Join</button></div>'+
    '<p id="status" role="status"></p><p id="note"></p>')
  $('#hostZone').hidden=invited
- $('#hostKey').hidden=!!entry.get('host')||invited
  $('#code').value=entry.get('join')||''
  const mode=$('#mode')
  if(canRelay)mode.add(new Option('Server stream','relay',true,true))
@@ -91,11 +89,9 @@ function rooms(){
    const relay=owner&&mode.value==='relay'
    if(owner&&!relay&&!window.RTCPeerConnection){status.textContent='Open in a browser with WebRTC support.';return}
    let code=$('#code').value.trim().split('#join=').pop().trim()
-   const key=entry.get('host')||$('#hostKey').value.trim()
    const name=$('#nick').value.trim()||(owner?'Host':'Guest')
    const file=owner?$('#movie').files[0]:null
    if(owner&&!file){status.textContent='Choose your video first.';return}
-   if(owner&&!key){status.textContent='Use the host link printed by the server or enter your host key.';return}
    if(!owner&&!/^[a-f0-9]{32}$/.test(code)){status.textContent='Paste the full guest invite.';return}
    const buttons=[$('#join'),$('#create')]
    const setBusy=x=>buttons.forEach(b=>b.disabled=x)
@@ -119,7 +115,7 @@ function rooms(){
    disconnectRoom=cancel
    ws.onclose=()=>fail('Could not connect. Check the link and try again.')
    const mime=/\.webm$/i.test(file?.name)?'video/webm':/\.(mp4|m4v)$/i.test(file?.name)?'video/mp4':file?.type
-   ws.onopen=()=>ws.send(JSON.stringify(owner?{kind:'create',key,name,relay,size:file.size,mime}:{kind:'join',code,name}))
+   ws.onopen=()=>ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime}:{kind:'join',code,name}))
    ws.onmessage=ev=>{
      if(e!==epoch)return
      const data=JSON.parse(ev.data)

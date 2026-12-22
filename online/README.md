@@ -1,4 +1,4 @@
-# AfterHours 0.4.1 beta | Movies and text chat
+# AfterHours 0.4.2 beta | Movies and text chat
 
 This is a separate Rust server and a copy of the AfterHours interface. Extract the ZIP into your existing AfterHours checkout. It adds only the online directory. It leaves the earlier index.html, backend and room.py alone.
 
@@ -12,13 +12,13 @@ To upgrade from 0.4, stop the older process, save any changes you have made unde
 
 ## First test on your laptop
 
-From the AfterHours folder in PowerShell, run the included unsigned Windows x64 build.
+From the AfterHours folder in PowerShell, build and run the updated source (Rust required).
 
 ```powershell
-.\online\bin\afterhours-online.exe
+cargo run --locked --manifest-path online/Cargo.toml
 ```
 
-Open the private host URL from the terminal. Leave the terminal running. Choose a short WebM or H.264/AAC MP4 that you have permission to share. For the original silent sample, choose Movies/Room-test.webm. Choose **Server stream**, then **Create room**. Copy the guest invite into a private browser window, enter a name and join. The guest starts muted. Use Unmute for movie audio. Try sending messages before pressing play and after seeking.
+Open the local URL from the terminal. Leave the terminal running. Choose a short WebM or H.264/AAC MP4 that you have permission to share. For the original silent sample, choose Movies/Room-test.webm. Choose **Server stream**, then **Create room**. Copy the guest invite into a private browser window, enter a name and join. The guest starts muted. Use Unmute for movie audio. Try sending messages before pressing play and after seeking.
 
 On the laptop the default port is 8787. The address 127.0.0.1 works only on this computer. You can run the old app on its own port at the same time. Close the host dialog or stop the server to end a screening. The old link will expire.
 
@@ -37,18 +37,17 @@ Use a single persistent container behind an HTTPS endpoint with WebSocket suppor
 | Environment setting | Value |
 | --- | --- |
 | PUBLIC_ORIGIN | Your full external HTTPS origin, for example https://watch.example.org, without a path |
-| HOST_KEY | Generate a long random secret in your hosting service. At least 24 characters. Keep it outside Git. |
 | ENABLE_FILE_RELAY | Set to 1 to allow Server stream in hosted mode. It is enabled automatically on localhost. Check bandwidth costs before enabling. |
 | PORT | Internal HTTP listener, defaults to 8787 |
 | BIND_ALL | The container sets 1 for its internal listener. A non-container process can use the default loopback binding behind a local reverse proxy. |
 | STUN_URL | Optional WebRTC override. Hosted WebRTC defaults to stun:stun.l.google.com:19302. |
 | TURN_URLS and TURN_SECRET | Optional for WebRTC. Comma-separated turn: or turns: URLs and a matching coturn REST shared secret of at least 24 characters. Use a properly restricted, quota-limited relay. Short-lived credentials are provided to WebRTC participants. |
 
-Once the HTTPS endpoint is live, open it and select **Watch together**. Enter the private host key and choose Server stream. Send only the guest invite. Test using one device on mobile data and another on Wi-Fi. Guests need only a compatible browser. Do not forward the local HTTP port directly to the internet. This is a private beta for trusted guests. Set traffic and spending limits on your hosting service.
+Once the HTTPS endpoint is live, open it and select **Watch together**. Anyone can create a room without a key. Choose Server stream if enabled. Send only the guest invite. Test using one device on mobile data and another on Wi-Fi. Guests need only a compatible browser. Do not forward the local HTTP port directly to the internet. Room creation is public; use trusted guests and configure abuse protection before exposing the service. Set traffic and spending limits on your hosting service.
 
 ## Rebuild and check
 
-The packaged build used Rust 1.91.1. From the online folder run these commands separately.
+The previous packaged build used Rust 1.91.1. This source update has not been compiled or browser-tested. From the online folder run these commands separately.
 
 ```powershell
 cargo test --locked

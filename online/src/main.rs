@@ -26,7 +26,6 @@ use tokio::{
 
 struct App {
     origin: String,
-    key: String,
     rooms: Mutex<party::Rooms>,
     limit: Arc<Semaphore>,
     turn: Option<(Vec<String>, String)>,
@@ -124,7 +123,7 @@ fn script(s: &'static str) -> impl IntoResponse {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port: u16 = env::var("PORT").unwrap_or_else(|_| "8787".into()).parse()?;
     let public = env::var("PUBLIC_ORIGIN").ok();
-    let (addr, origin, key) = if let Some(public) = public {
+    let (addr, origin) = if let Some(public) = public {
         let origin = public.trim_end_matches('/').to_owned();
         let parsed = origin.parse::<axum::http::Uri>()?;
         if parsed.scheme_str() != Some("https")
@@ -135,21 +134,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             return Err("PUBLIC_ORIGIN must be the exact HTTPS site origin".into());
         }
-        let key = env::var("HOST_KEY").map_err(|_| "Set HOST_KEY to a long random secret")?;
-        if key.trim().len() < 24 {
-            return Err("Use a HOST_KEY with at least 24 random characters".into());
-        }
         let address = if env::var("BIND_ALL").as_deref() == Ok("1") {
             Ipv4Addr::UNSPECIFIED
         } else {
             Ipv4Addr::LOCALHOST
         };
-        (address, origin, key)
+        (address, origin)
     } else {
         (
             Ipv4Addr::LOCALHOST,
             format!("http://127.0.0.1:{port}"),
-            random_id(),
         )
     };
     let local = origin.starts_with("http://");
@@ -191,7 +185,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let app = Arc::new(App {
         origin: origin.clone(),
-        key,
         rooms: Mutex::default(),
         limit: Arc::new(Semaphore::new(128)),
         turn,
@@ -224,11 +217,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind((addr, port)).await?;
     if local {
         println!(
-            "Local test only. Open on this laptop and keep this URL private:\n{origin}/#host={}",
-            app.key
+            "Local test only. Open on this laptop:\n{origin}/"
         );
     } else {
-        println!("Ready behind an HTTPS proxy for {origin}. Use the host key in the page.");
+        println!("Ready behind an HTTPS proxy for {origin}. Anyone can create a room.");
     }
     if app.turn.is_none() {
         println!("WebRTC has no TURN relay configured.")

@@ -101,9 +101,6 @@ async fn register(app: &App, hello: &Value, id: &str, tx: Tx) -> Result<String, 
     let mut rooms = app.rooms.lock().await;
     let host = hello["kind"] == "create";
     let code = if host {
-        if hello["key"].as_str() != Some(&app.key) {
-            return Err("Check the host key or reopen the private host link.");
-        }
         if rooms.len() >= 24 {
             return Err("No more rooms available.");
         }
