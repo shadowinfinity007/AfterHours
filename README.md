@@ -1,6 +1,6 @@
 # AfterHours
 
-Self-hosted watch parties with synchronized playback, chat, and voluntary video handoff on trusted netwwrk.
+Self-hosted watch parties with synchronized playback, chat, and voluntary video handoff on trusted netork.
 
 ## Quick start
 
