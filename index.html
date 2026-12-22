@@ -96,13 +96,28 @@ video::cue{color:white;background:rgba(0,0,0,.78)}
 .screening .mix{width:100%;gap:12px}
 .screening .mix div{flex:1 1 150px;min-width:0;gap:6px}
 .screening .mix input{width:80px;padding:0;accent-color:white}
-.screening .face{position:absolute;display:block;width:min(20%,145px);aspect-ratio:4/3;overflow:hidden;border-radius:14px;border:1px solid #ffffff52;background:#151519;touch-action:none;cursor:move;user-select:none;box-shadow:0 4px 12px #0007}
-.screening .face img,.screening .face video{width:100%;height:100%;max-height:none;object-fit:cover}
-.screening .face span{position:absolute;bottom:3px;left:4px;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px Arial;color:white;background:#000a;border-radius:7px;padding:3px 6px}
-.screening .noFaces .face{display:none}
-.screening .picture:fullscreen{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;border-radius:0}
-.screening .picture:fullscreen>video{flex:1;min-height:0;max-height:none;height:0}
-.screening .picture:fullscreen .callBar{width:100%;margin:0;max-height:36vh;overflow:auto}
+.screening .cameraDock{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center}
+.screening .cameraDock:not(:has(.face:not([hidden],.selfOff))){display:none}
+.screening .social .cameraDock{margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid #ffffff18}
+.screening .face{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;border-radius:12px;background:#222326;isolation:isolate}
+.screening .face.selfOff{display:none}
+.screening .face.local{order:1}
+.screening .face img,.screening .face video{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover}
+.screening .face span{position:absolute;bottom:0;left:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12px/1.4 Arial;color:white;background:linear-gradient(transparent,#08090ced);padding:18px 9px 6px;text-shadow:0 1px 3px black}
+.screening .face:after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid #ffffff20;pointer-events:none}
+.screening .picture{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0}
+.screening .picture>video{grid-area:1/1;min-width:0}
+.screening .picture>.cameraDock{grid-area:1/2;width:min(15vw,19vh,190px);grid-template-columns:1fr;padding-left:8px}
+.screening .picture:fullscreen{grid-template-rows:minmax(0,1fr) auto;align-items:center;border-radius:0}
+.screening .picture:fullscreen>video{min-height:0;max-height:none;height:100%}
+.screening .picture:fullscreen .callBar{grid-column:1/-1;width:100%;margin:0;max-height:36vh;overflow:auto}
+.screening .picture:fullscreen .cameraDock{max-height:100%;overflow:auto;align-content:safe center}
+@media(max-width:900px) and (orientation:portrait),(max-width:650px){
+ .screening .picture>.cameraDock{grid-area:2/1;width:100%;display:flex;flex-wrap:nowrap;justify-content:center;padding:8px 0 0;gap:6px}
+ .screening .picture .face{flex:0 1 110px;min-width:0}
+ .screening .face span{padding:12px 5px 4px;font-size:11px}
+ .screening .picture:fullscreen{grid-template-rows:minmax(0,1fr) auto auto}
+}
 </style>
 <dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" onclick="modal.close()">✕</button></div><summarybox id="panel"></summarybox></dialog>
 <script>
@@ -336,6 +351,7 @@ function watch(room,initial){
  }
  $('#focus').onclick=ev=>{
    const wide=modal.classList.toggle('cinema')
+   requestAnimationFrame(()=>{if(v.isConnected)v.closest('.picture').scrollIntoView({block:'nearest'})})
    ev.currentTarget.textContent=wide?'Show chat':'Cinema mode'
    ev.currentTarget.setAttribute('aria-pressed',String(wide))
  }

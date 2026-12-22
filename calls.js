@@ -6,12 +6,38 @@ function roomCall(room,movie,relay=false){
   bar.innerHTML=`
     <button class="joinCall">Join voice</button>
     <button hidden class="mic"></button><button hidden class="cam"></button>
-    <button hidden class="hideFaces">Hide bubbles</button>
+    <button hidden class="hideFaces">Hide cameras</button>
     <button hidden class="wide">Call fullscreen</button>
     <button hidden class="exitCall">Leave call</button>
+    <button hidden class="selfView">Hide self</button>
     <span role="status"></span><div class="mix" hidden></div>`
   picture.after(bar)
   const [join,mic,cam,hide,wide,exit]=bar.querySelectorAll('button')
+  const selfView=bar.querySelector('.selfView')
+  const dock=document.createElement('div')
+  dock.className='cameraDock'
+  dock.setAttribute('role','group')
+  dock.setAttribute('aria-label','Room cameras')
+  const dialog=movie.closest('dialog'), social=dialog.querySelector('.social')
+  const compact=matchMedia('(max-width:900px)')
+  function placeDock(){
+    const beside=compact.matches||dialog.classList.contains('cinema')||document.fullscreenElement===picture
+    const target=beside?picture:social
+    if(dock.parentNode===target)return
+    if(beside)picture.append(dock)
+    else social.prepend(dock)
+    // Reparenting can pause media in some browsers.
+    for(const v of dock.querySelectorAll('video'))if(v.srcObject)v.play().catch(()=>{})
+  }
+  const layoutObserver=new MutationObserver(placeDock)
+  layoutObserver.observe(dialog,{attributes:true,attributeFilter:['class']})
+  compact.addEventListener('change',placeDock)
+  placeDock()
+  selfView.onclick=()=>{
+    if(!preview)return
+    preview.classList.toggle('selfOff')
+    controls()
+  }
   const note=bar.querySelector('span'), mix=bar.querySelector('.mix')
   const devices={audio:null,video:null}, peers=new Map()
   let session,preview,closed=false,hidden=false,timer,version=0
@@ -27,10 +53,13 @@ function roomCall(room,movie,relay=false){
     cam.textContent=devices.video?'Camera off':'Camera on'
     mic.setAttribute('aria-pressed',!!devices.audio)
     cam.setAttribute('aria-pressed',!!devices.video)
-    hide.textContent=hidden?'Show bubbles':'Hide bubbles'
-    picture.classList.toggle('noFaces',hidden)
+    hide.textContent=hidden?'Show cameras':'Hide cameras'
+    dock.hidden=hidden
+    selfView.hidden=!active||!devices.video||hidden
+    selfView.textContent=preview?.classList.contains('selfOff')?'Show self':'Hide self'
+    hide.setAttribute('aria-expanded',String(!hidden))
   }
-  function bubble(name,local){
+  function cameraTile(name,local){
     const tile=document.createElement('div')
     tile.className='face'
     tile.innerHTML='<video playsinline autoplay muted></video><span></span>'
@@ -38,25 +67,9 @@ function roomCall(room,movie,relay=false){
     video.muted=true
     if(local)video.style.transform='scaleX(-1)'
     tile.lastChild.textContent=name
-    picture.append(tile)
-    const used=Array.from(picture.querySelectorAll('.face'),el=>el.dataset.slot)
-    let slot=0
-    while(used.includes(String(slot)))slot++
-    tile.dataset.slot=slot
-    tile.style.left=(2+slot*22)+'%'
-    tile.style.top='4%'
-    let dx,dy
-    tile.onpointerdown=e=>{
-      tile.setPointerCapture(e.pointerId)
-      const rect=tile.getBoundingClientRect()
-      dx=e.clientX-rect.left;dy=e.clientY-rect.top
-    }
-    tile.onpointermove=e=>{
-      if(!tile.hasPointerCapture(e.pointerId))return
-      const r=picture.getBoundingClientRect()
-      tile.style.left=100*Math.max(0,Math.min(r.width-tile.offsetWidth,e.clientX-r.left-dx))/r.width+'%'
-      tile.style.top=100*Math.max(0,Math.min(r.height-tile.offsetHeight,e.clientY-r.top-dy))/r.height+'%'
-    }
+    if(local)tile.classList.add('local')
+    tile.hidden=true
+    dock.append(tile)
     return tile
   }
   function setDevice(kind,track){
@@ -99,6 +112,7 @@ function roomCall(room,movie,relay=false){
     }catch{note.textContent='Call fullscreen is unavailable in this browser.'}
   }
   function fullscreen(){
+    placeDock()
     if(document.fullscreenElement===picture){
       picture.append(bar);wide.textContent='Exit fullscreen'
     }else{picture.after(bar);wide.textContent='Call fullscreen'}
@@ -115,7 +129,7 @@ function roomCall(room,movie,relay=false){
   }
   function connect(info){
     const pc=relay?null:new RTCPeerConnection({iceServers:session.ice})
-    const tile=bubble(info.name,false)
+    const tile=cameraTile(info.name,false)
     const row=document.createElement('div'), audio=new Audio()
     row.innerHTML='<span></span><input type="range" min="0" max="1" step=".05" value="1"><button hidden>Hear audio</button>'
     const [label,volume,unlock]=row.children
@@ -214,7 +228,7 @@ function roomCall(room,movie,relay=false){
     session=null
     for(const p of peers.values())discard(p)
     setDevice('audio',null);setDevice('video',null)
-    preview?.remove();preview=null
+    preview?.remove();preview=null;hidden=false
     if(document.fullscreenElement===picture)document.exitFullscreen().catch(()=>{})
     note.textContent=message
     controls()
@@ -233,7 +247,7 @@ function roomCall(room,movie,relay=false){
       if(result.full)return leave('Call full · Four people maximum.')
       if(before!==version){release(result.id);return}
       session={...result,last:Date.now()}
-      preview=bubble('You',true);preview.hidden=true
+      preview=cameraTile('You',true);preview.hidden=true
       controls()
       if(relay)bridge.run(payload('media',result.id),devices,preview.firstChild,
         list=>update(list,result.id),leave)
@@ -256,6 +270,8 @@ function roomCall(room,movie,relay=false){
   }else note.textContent='Up to 4 · Camera starts off'
   return ()=>{
     closed=true
+    layoutObserver.disconnect()
+    compact.removeEventListener('change',placeDock)
     window.removeEventListener('pagehide',stop)
     document.removeEventListener('fullscreenchange',fullscreen)
     leave()
