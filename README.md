@@ -152,3 +152,7 @@ For a test on one laptop use `python3 room.py --port 8771 --ip 127.0.0.1 --relay
 In this mode the host laptop can read call audio and pictures. Use it only with trusted participants. Call media travels over the same connection as the room, with short buffers in server memory and no media recording to disk by the application. It is not end-to-end encrypted between viewers. Joining the room alone does not join the call.
 
 Relay mode supports four callers. It trades quality for connectivity, with mono speech, small JPEG frames at up to about five per second, and some extra delay. Keep the tab active. Start with microphones and headphones, then try one camera. If movie playback stutters, turn cameras off. Hiding cameras only affects the display. Start without `--relay` to return to direct WebRTC calls.
+
+### Guest view
+
+Open a room invitation, enter a name and press Enter or Join room. Guests start with the movie and three actions. Chat opens messages, reactions, the guest list and ready status. A dot signals new messages while chat is closed. Join voice opens call controls. Options opens personal audio and subtitles, plus camera display and volume controls during a call. The host retains the full room view. This is a display preference based on the room role. Server permissions are unchanged.

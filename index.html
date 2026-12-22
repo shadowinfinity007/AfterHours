@@ -118,6 +118,42 @@ video::cue{color:white;background:rgba(0,0,0,.78)}
  .screening .face span{padding:12px 5px 4px;font-size:11px}
  .screening .picture:fullscreen{grid-template-rows:minmax(0,1fr) auto auto}
 }
+dialog.invited{max-width:420px;padding:26px;background:#111114;border-color:#303034}
+.invited #heading{font-size:22px;letter-spacing:-.7px}
+.invited #panel p{font:14px/1.5 Arial;color:#bcbcc3;margin:14px 0}
+.invited #join{width:100%;justify-content:center;background:#f5f5f6;color:#111}
+.invited #editCode{background:none;border:none;font:13px Arial;color:#bbb;padding:0;height:30px}
+.invited #nick,.invited #code{width:100%}
+.invited::backdrop,.viewer::backdrop{background:#030305fa}
+.viewer #heading{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.viewer .attendance{white-space:nowrap;font:13px Arial;color:#babac1}
+.viewer button[aria-label=Close]{border-radius:50%;padding:0;width:34px;height:34px;justify-content:center;background:#1a1a1f}
+.viewer .meta,.viewer .actions,.viewer #status:empty,.viewer:not(.optionsOpen) .tracks,.viewer:not(.optionsOpen) #panel>details{display:none}
+.viewer .callBar{background:transparent;border:0;padding:0;gap:8px;margin:14px 0 0}
+.viewer .callBar button{border-radius:20px;height:38px;font-weight:500;gap:6px;background:#1b1b20;border-color:#ffffff1c}
+.viewer .callBar button svg{width:16px;height:16px}
+.viewer .callBar .guestTool[aria-expanded=true]{background:#35353b;border-color:#66666c}
+.viewer .callBar .guestTool.unread:after{content:"";width:6px;height:6px;border-radius:50%;background:white}
+.viewer .callBar>span:empty{display:none}
+.viewer .callBar .relayInfo{order:10;font-size:12px;color:#a6a6b0}
+.viewer .callBar:has(.joinCall[hidden]) .relayInfo{display:none}
+.viewer .picture:fullscreen .callBar{padding:8px;background:#101012}
+.viewer .picture:fullscreen .guestTool{display:none}
+.viewer:not(.optionsOpen) .stage>.callBar :is(.hideFaces,.mix,.selfView){display:none}
+.viewer .tracks{padding:14px;background:#17171b;border:1px solid #ffffff12;border-radius:14px}
+.viewer #reactions{justify-content:space-between;margin-bottom:14px}
+.viewer .social #people{max-height:90px}
+.viewer .social #log{min-height:60px}
+.viewer .social form{min-width:0}
+.viewer .social form input{width:0}
+@media(max-width:650px){
+ .viewer .callBar{justify-content:center;gap:6px}
+ .viewer .callBar button{font-size:13px;padding:0 11px}
+ .viewer .guestTool svg{display:none}
+ .viewer .callBar .relayInfo{width:100%;text-align:center}
+ .viewer .attendance{font-size:12px}
+ .viewer .tracks{padding:10px}
+}
 </style>
 <dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" onclick="modal.close()">✕</button></div><summarybox id="panel"></summarybox></dialog>
 <script>
@@ -128,7 +164,8 @@ try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
 let closeCall
 function clean(){
  closeCall?.();closeCall=null
- epoch++;clearInterval(timer);modal.classList.remove('screening','cinema')
+ epoch++;clearInterval(timer);modal.classList.remove('screening','cinema','viewer','invited','optionsOpen')
+ modal.querySelector('.attendance')?.remove()
  if($('video')){const old=$('video');old.disposeTracks?.();old.pause();old.removeAttribute('src');old.load()}
  if(url)URL.revokeObjectURL(url)
  panel.replaceChildren()
@@ -272,6 +309,21 @@ async function rooms(selected=null){
  show('Watch together','<p>Join using your room code on Wi-Fi or Tailscale.</p><div><input id="nick" maxlength="24" placeholder="Your name"></div><div id="owner" hidden><select aria-label="Choose movie"></select><button id="create">Create room</button></div><div><input id="code" placeholder="Room code"><button id="join">Join</button></div><p id="status"></p>')
  const e=epoch
  $('#code').value=entry.get('join')||''
+ if(!admin&&$('#code').value){
+   modal.classList.add('invited')
+   $('#heading').textContent='Join the watch party'
+   $('#panel p').textContent='Choose a name for the room.'
+   const field=$('#code'), nick=$('#nick'), row=field.parentNode
+   nick.setAttribute('aria-label','Your name')
+   field.setAttribute('aria-label','Room code')
+   row.hidden=true
+   const edit=document.createElement('button')
+   edit.id='editCode';edit.textContent='Change room code'
+   edit.onclick=()=>{row.hidden=false;edit.hidden=true;field.focus()}
+   row.after($('#join'));$('#join').after(edit);$('#join').textContent='Join room'
+   nick.focus()
+   for(const el of [nick,field])el.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing)$('#join').click()}
+ }
  async function enter(create){
  const name=$('#nick').value.trim()||(create?'Stark':'Guest')
  try{
@@ -340,6 +392,7 @@ function watch(room,initial){
  const v=$('.picture video'),status=$('#status'),e=epoch
  let busy=false,rev=-1,src='',ready=false,latest=initial,logText='',request='',switching=false
  modal.classList.add('screening')
+ if(!owner)modal.classList.add('viewer','cinema')
  room.viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
  closeCall=roomCall(room,v,initial.relay)
  let isReady=false,previous='',seen=new Set()
@@ -355,6 +408,47 @@ function watch(room,initial){
    ev.currentTarget.textContent=wide?'Show chat':'Cinema mode'
    ev.currentTarget.setAttribute('aria-pressed',String(wide))
  }
+ if(!owner){
+   $('#heading').textContent=initial.title
+   $('#heading').after(Object.assign(document.createElement('span'),{className:'attendance'}))
+   const bar=$('.callBar'),chat=$('#focus')
+   chat.className='guestTool'
+   chat.setAttribute('aria-expanded','false')
+   chat.title='Chat, reactions and ready status'
+   chat.removeAttribute('aria-pressed')
+   const options=document.createElement('button')
+   options.className='guestTool'
+   options.setAttribute('aria-expanded','false')
+   options.title='Audio, subtitles and camera display'
+   options.innerHTML='<i data-lucide="sliders-horizontal"></i>Options'
+   chat.innerHTML='<i data-lucide="message-circle"></i>Chat'
+   bar.prepend(chat)
+   bar.insertBefore(options,$('.callBar span'))
+   $('.social form').before($('#reactions'))
+   $('.joinCall').innerHTML='<i data-lucide="mic"></i>Join voice'
+   if(initial.relay&&$('.callBar span:not([role])')){
+     const info=$('.callBar span:not([role])')
+     info.className='relayInfo'
+     info.textContent='Camera off · Calls via host laptop'
+     $('.callBar [role=status]').textContent=''
+   }
+   lucide.createIcons()
+   function settings(open){
+     modal.classList.toggle('optionsOpen',open)
+     options.setAttribute('aria-expanded',String(open))
+     if(open)$('.tracks')?.scrollIntoView({block:'nearest'})
+   }
+   options.onclick=()=>settings(!modal.classList.contains('optionsOpen'))
+   chat.onclick=()=>{
+     const collapsed=modal.classList.toggle('cinema')
+     chat.setAttribute('aria-expanded',String(!collapsed))
+     chat.classList.remove('unread')
+     settings(false)
+     if(!collapsed)$('#log').scrollTop=$('#log').scrollHeight
+     const target=collapsed?$('.picture'):$('.social')
+     target.scrollIntoView({block:'nearest'})
+   }
+ }
  for(const emoji of ['😂','❤️','😮','👏','🔥']){
    const btn=document.createElement('button')
    btn.textContent=emoji
@@ -368,6 +462,7 @@ function watch(room,initial){
    const snapshot=JSON.stringify(data.people)
    if(snapshot!==previous){
      previous=snapshot
+     if(!owner)$('.attendance').textContent=data.people.length+' here'
      $('#count').textContent=data.people.filter(p=>p.ready).length+' / '+data.people.length+' ready'
      $('#people').replaceChildren(...data.people.map(p=>{
        const row=document.createElement('div')
@@ -424,7 +519,9 @@ function watch(room,initial){
  function render(data){
  if(data.revision<rev)return
  latest=data;rev=data.revision;updateSocial(data)
+ if(status.textContent==='Connection lost. Retrying…')status.textContent=''
  const text=data.messages.join('\n')
+ if(!owner&&modal.classList.contains('cinema')&&text!==logText&&text!==initial.messages.join('\n'))$('#focus').classList.add('unread')
  if(text!==logText){const log=$('#log');log.textContent=logText=text;log.scrollTop=log.scrollHeight}
  $('#source').textContent=data.src.startsWith('/screen/')?'Jellyfin':'Streaming from '+data.source
  $('#reset').hidden=!owner||data.src.startsWith('/')
@@ -437,13 +534,17 @@ function watch(room,initial){
  ready=false;src=data.src
  status.textContent='Connecting to the video…'
  trackControls(v,src,{sync:owner?null:()=>follow(latest)})
+ if(!owner){
+   const tracks=$('.tracks')
+   $('.stage>.callBar')?.after(tracks)
+ }
  v.src=src
  }else if(ready&&!owner)follow(data)
  }
  v.onloadedmetadata=()=>{
  if(e!==epoch||v.switchingTrack)return
  ready=true
- status.textContent=owner?'You control playback. Share the invite above.':'The room owner controls playback. Unmute the player for sound.'
+ status.textContent=owner?'You control playback. Share the invite above.':''
  follow(latest)
  }
  v.onerror=()=>{if(e===epoch){ready=false;status.textContent=src.startsWith('/screen/')?'Direct play failed. Check Jellyfin and browser codec support.':'Video unavailable. Check the format or ask the owner to switch back.'}}
