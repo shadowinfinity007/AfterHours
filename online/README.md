@@ -1,4 +1,4 @@
-# AfterHours 0.4.2 beta | Movies and text chat
+# AfterHours 0.4.3 beta | Movies and text chat
 
 This is a separate Rust server and a copy of the AfterHours interface. Extract the ZIP into your existing AfterHours checkout. It adds only the online directory. It leaves the earlier index.html, backend and room.py alone.
 
@@ -64,3 +64,7 @@ py tests/browser.py ..\Movies\Room-test.webm phone
 The optional direct argument selects WebRTC. The test suite uses Linux Chromium with a generated 40-second WebM with audio. Server streaming passed for two browser guests, phone-sized views, local HTTPS proxying, playback, paused seeking, chat, late joining and session closure. The host-only controls were tested in Server stream mode, including attempts to play or seek while paused, local pause and rate changes during playback, fullscreen and changes of timestamp. The local test environment could not establish a WebRTC media path. Physical phones, Windows execution, the Docker image and public networking remain unverified.
 
 The binary embeds web/index.html, web/app.js and the Lucide icon bundle. Rebuild it after changing the UI. Source files are in src. The bin and target directories are excluded from Git.
+
+## Connection troubleshooting (0.4.3)
+
+Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.4.3-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.

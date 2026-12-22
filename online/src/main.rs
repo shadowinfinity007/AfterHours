@@ -63,7 +63,8 @@ fn ice(app: &App, peer: &str) -> Value {
 
 async fn socket(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
     if headers.get(header::ORIGIN).and_then(|s| s.to_str().ok()) != Some(&app.origin) {
-        return StatusCode::FORBIDDEN.into_response();
+        eprintln!("WebSocket rejected: origin mismatch; expected {}, received {:?}", app.origin, headers.get(header::ORIGIN));
+        return (StatusCode::FORBIDDEN, "WebSocket origin mismatch").into_response();
     }
     let Ok(permit) = app.limit.clone().try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -196,6 +197,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/", get(home))
         .route("/index.html", get(home))
         .route("/health", get(|| async { "ok" }))
+        .route("/connection-info", get(|State(app): State<Arc<App>>| async move {
+            axum::Json(json!({"version": env!("CARGO_PKG_VERSION"), "origin": app.origin, "relay": app.relay, "turn": app.turn.is_some()}))
+        }))
         .route("/ws", get(socket))
         .route("/watch/{key}", get(party::relay::video))
         .route(
@@ -225,6 +229,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if app.turn.is_none() {
         println!("WebRTC has no TURN relay configured.")
     }
+    println!("AfterHours {}", env!("CARGO_PKG_VERSION"));
     println!("Ctrl+C stops all rooms.");
     axum::serve(
         listener,

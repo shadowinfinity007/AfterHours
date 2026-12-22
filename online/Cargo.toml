@@ -1,6 +1,6 @@
 [package]
 name = "afterhours-online"
-version = "0.4.2-beta.1"
+version = "0.4.3-beta.1"
 edition = "2024"
 rust-version = "1.88"
 publish = false
@@ -17,4 +17,3 @@ sha1 = "0.10"
 
 [profile.release]
 strip = true
-

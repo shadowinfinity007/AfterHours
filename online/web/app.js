@@ -113,9 +113,22 @@ function rooms(){
    }
    const timeout=setTimeout(()=>fail('Connection timed out. Try again.'),12000)
    disconnectRoom=cancel
-   ws.onclose=()=>fail('Could not connect. Check the link and try again.')
+   let opened=false
+   ws.onclose=()=>{
+     if(opened){fail('The room server disconnected before creating the room. Check server logs.');return}
+     fail('WebSocket connection failed. Checking server configuration…')
+     fetch('/connection-info',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(r=>{
+       if(!r.ok)throw Error('HTTP '+r.status)
+       return r.json()
+     }).then(info=>{
+       if(e!==epoch||disconnectRoom!==null)return
+       status.textContent=info.origin!==location.origin
+         ? 'Server origin mismatch. Open '+info.origin+' or correct PUBLIC_ORIGIN.'
+         : 'Server is reachable, but WebSocket upgrade failed. Check the hosting proxy and WebSocket support.'
+     }).catch(()=>{if(e===epoch&&disconnectRoom===null)status.textContent='Room server unavailable or outdated. Check /connection-info and hosting logs.'})
+   }
    const mime=/\.webm$/i.test(file?.name)?'video/webm':/\.(mp4|m4v)$/i.test(file?.name)?'video/mp4':file?.type
-   ws.onopen=()=>ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime}:{kind:'join',code,name}))
+   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime}:{kind:'join',code,name}))}
    ws.onmessage=ev=>{
      if(e!==epoch)return
      const data=JSON.parse(ev.data)
