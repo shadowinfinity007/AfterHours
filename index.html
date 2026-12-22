@@ -5,7 +5,7 @@
 <section></section><header><b><svg style="width:1.25em;height:auto" viewBox="0 0 40 40" fill="white"><path d="M26 2A19 19 0 1 0 33 34A18 18 0 0 1 26 2"/><path d="M22 11L37 20L22 29Z"/></svg>AfterHours</b><strong>Home</strong><span>Library</span><span>Rooms</span><span>My list</span><em></em><a id="search" aria-label="Search"><i data-lucide="search"></i></a><button><i data-lucide="plus"></i>Create room</button><aside title="Stark">S</aside></header>
 <main><small>TONIGHT’S PICK</small><h1>INTERSTELLAR</h1><div><span>2014　 •　 2h 49m　 •　 Sci-Fi</span><mark>PG-13</mark></div><p>With Earth running out of time, a pilot leaves his family behind to search for a new home among the stars.</p><div><button><i data-lucide="play" fill="currentColor"></i>Watch together</button><button>Play solo</button><button aria-label="Save Interstellar"><i data-lucide="bookmark"></i></button></div></main>
 <div id="jfBar" hidden style="align-items:center"><span id="jfNote"></span><button onclick="refreshFilms()">Refresh library</button></div><div><h2>Featured films</h2><em></em><span>View all</span><i data-lucide="arrow-right"></i></div><article></article>
-<footer></footer><script src="icons.js"></script><style>
+<footer></footer><script src="icons.js"></script><script src="hls.light.min.js"></script><script src="tracks.js"></script><style>
 body{padding-bottom:82px}button,a,[role=button],article img{cursor:pointer}button:hover,article img:hover{filter:brightness(1.15);outline:1px solid #eee}article img{transition:transform .2s}article img:hover{transform:translateY(-4px)}
 dialog{background:#121212;color:white;border:1px solid #444;border-radius:20px;width:min(94vw,740px);padding:24px;overflow:auto;max-height:94dvh}dialog::backdrop{background:#000c}dialog div{flex-wrap:wrap;margin:12px 0}dialog button{height:43px}dialog article{grid-template-columns:repeat(3,1fr)}dialog p{margin:12px 0}input{min-width:0;flex:1;background:#202020;border:1px solid #555;color:white;border-radius:8px;padding:12px;font:inherit}video{width:100%;max-height:50vh;background:black}#log{max-height:115px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}form{display:flex;gap:8px}#status{font-size:14px;color:#ccc}h2{overflow-wrap:anywhere}dialog:has(video){width:min(95vw,1050px)}[hidden]{display:none!important}
 @media(max-width:1100px){header{gap:14px}b{margin-right:0}h1{font-size:4.7vw}}
@@ -72,6 +72,14 @@ button.cover{display:block;position:relative;overflow:hidden;height:auto;width:1
  .jf section{background-size:auto,cover;background-position:center,center}
  .jf main div{gap:8px}
 }
+
+dialog .tracks,.screening .tracks{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}
+.tracks label{flex:1 1 130px;min-width:0;color:#ccc;font-size:13px}
+.tracks select{display:block;width:100%;min-width:0;font-size:14px;color:white;background:#1e1e21;padding:10px;margin-top:5px;border:1px solid #444}
+.tracks button,.screening .tracks button{background:transparent;font-size:13px;height:40px;color:#eee;padding:0 12px}
+.tracks small{display:block;width:100%;font:13px/1.4 Arial,sans-serif;letter-spacing:0;color:#ccc}
+.tracks small:empty{display:none}
+video::cue{color:white;background:rgba(0,0,0,.78)}
 </style>
 <dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" onclick="modal.close()">✕</button></div><summarybox id="panel"></summarybox></dialog>
 <script>
@@ -81,7 +89,7 @@ let saved=[],timer,url,epoch=0
 try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
 function clean(){
  epoch++;clearInterval(timer);modal.classList.remove('screening','cinema')
- if($('video')){const old=$('video');old.pause();old.removeAttribute('src');old.load()}
+ if($('video')){const old=$('video');old.disposeTracks?.();old.pause();old.removeAttribute('src');old.load()}
  if(url)URL.revokeObjectURL(url)
  panel.replaceChildren()
 }
@@ -151,6 +159,7 @@ async function solo(film){
    if(!player.isConnected)return
    player.onerror=error
    player.onloadedmetadata=()=>note.textContent='Direct play · Jellyfin'
+   trackControls(player,src,{onAudio:alt=>note.textContent=alt?'Jellyfin · Alternate audio':'Direct play · Jellyfin'})
    player.src=src
    player.play().catch(()=>{if(!player.error)note.textContent='Press play to start.'})
  }catch{error()}
@@ -254,6 +263,7 @@ async function rooms(selected=null){
 function attachVideo(v,file){
  if(!file)return
  if(url)URL.revokeObjectURL(url)
+ trackControls(v,'local')
  v.src=url=URL.createObjectURL(file)
  v.play().catch(()=>{})
 }
@@ -262,7 +272,7 @@ function play(){
  const v=$('video')
  v.onerror=()=>$('#status').textContent='Try WebM or a compatible MP4.'
  $('dialog input').onchange=ev=>attachVideo(v,ev.target.files[0])
- $('#demo').onclick=()=>{v.src='Movies/Room-test.webm';v.play().catch(()=>{})}
+ $('#demo').onclick=()=>{trackControls(v,'local');v.src='Movies/Room-test.webm';v.play().catch(()=>{})}
 }
 function watch(room,initial){
  const owner=!!room.key
@@ -364,6 +374,7 @@ function watch(room,initial){
  try{await api('chat',{...room,text:input.value});input.value='';tick()}catch{status.textContent='Message failed.'}
  }
  function follow(data){
+ if(v.switchingTrack)return
  if(Math.abs(v.currentTime-data.time)>(data.paused ? .15 : .8))v.currentTime=data.time
  if(data.paused)v.pause()
  else if(v.paused)v.play().catch(()=>{status.textContent='Tap play to join with sound, or mute the player first.'})
@@ -373,7 +384,7 @@ function watch(room,initial){
  latest=data;rev=data.revision;updateSocial(data)
  const text=data.messages.join('\n')
  if(text!==logText){const log=$('#log');log.textContent=logText=text;log.scrollTop=log.scrollHeight}
- $('#source').textContent=data.src.startsWith('/screen/')?'Jellyfin · Direct play':'Streaming from '+data.source
+ $('#source').textContent=data.src.startsWith('/screen/')?'Jellyfin':'Streaming from '+data.source
  $('#reset').hidden=!owner||data.src.startsWith('/')
  $('#prompt').hidden=!data.offer
  if(data.offer){
@@ -383,11 +394,12 @@ function watch(room,initial){
  if(src!==data.src){
  ready=false;src=data.src
  status.textContent='Connecting to the video…'
+ trackControls(v,src,{sync:owner?null:()=>follow(latest)})
  v.src=src
  }else if(ready&&!owner)follow(data)
  }
  v.onloadedmetadata=()=>{
- if(e!==epoch)return
+ if(e!==epoch||v.switchingTrack)return
  ready=true
  status.textContent=owner?'You control playback. Share the invite above.':'The room owner controls playback. Unmute the player for sound.'
  follow(latest)
@@ -397,7 +409,7 @@ function watch(room,initial){
  if(busy||switching||e!==epoch)return
  busy=true
  try{
- const data=await api('state',{...room,ready:isReady,...(owner&&ready?{time:v.currentTime,paused:v.paused||v.readyState<3,revision:rev}:{})})
+ const data=await api('state',{...room,ready:isReady,...(owner&&ready&&!v.switchingTrack?{time:v.currentTime,paused:v.paused||v.readyState<3,revision:rev}:{})})
  if(e===epoch&&!switching)render(data)
  }catch{if(e===epoch)status.textContent='Connection lost. Retrying…'}
  finally{busy=false}

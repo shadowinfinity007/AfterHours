@@ -77,7 +77,7 @@ Open the full owner link on the same laptop. Recently added shows up to 12 movie
 
 Choose a poster, then Play solo or Watch together. Use the guest invite in a second tab to test a room. Guests can stream the chosen movie without a Jellyfin account. Keep invites and stream URLs private. Anyone who gets a working stream URL can save the movie while the session is running. Stop the server to revoke all links. Avoid exposing this prototype via public tunnels.
 
-Direct play passes the original file through the laptop with byte-range support. No transcoding, Jellyfin progress sync or subtitle track selection yet. Try H.264/AAC MP4 or WebM first. Volunteer handoff is only for local files.
+Direct play passes the original file through the laptop with byte-range support. The original audio option uses direct play. Jellyfin progress sync is not implemented. Try H.264/AAC MP4 or WebM first. Volunteer handoff is only for local files.
 
 For existing Tailscale guest rules on TCP 8765, stop the previous AfterHours server before running the following command in this new folder. This ends old rooms. Leave Jellyfin alone.
 
@@ -86,3 +86,15 @@ python3 room.py --jellyfin --ip "$(tailscale ip -4)"
 ```
 
 Use the new owner link and create a fresh invite. The guest label in the terminal can refer to either a LAN or Tailscale IP. Starting without --jellyfin keeps local-only movie selection.
+
+## Audio and captions
+
+Open a Jellyfin movie in Play solo or Watch together. Look below the video before entering fullscreen. Each viewer controls their own language choices.
+
+- **Audio** starts with the original direct stream. If Jellyfin reports multiple tracks, choosing one requests that audio stream in a Jellyfin HLS stream. The browser resumes near the current time. Select Original audio to return to direct play. Changing audio can briefly buffer and may use more CPU. Jellyfin must allow remuxing and any required transcoding for this user. A file with only one audio track cannot offer other languages.
+- **Subtitles** starts at Off. Choose a text track reported by Jellyfin. Jellyfin converts text to WebVTT. Image-based tracks such as PGS and VobSub are unavailable. Embedded text extraction can take a moment.
+- **Load SRT / VTT** opens a local UTF-8 text file up to 8 MiB. It stays in your browser. Choose a subtitle matching the film and cut. The app does not download subtitles or generate translations.
+- The plain file player can load local subtitles and exposes native audio choices only when the browser provides them. Use Jellyfin for multiple audio tracks on Chromium.
+- Alternate audio uses the bundled hls.js light build 1.6.15 (Apache 2.0, HLS-LICENSE.txt). The backend only forwards tracks for an authorized movie and builds its own local segment URLs. Use with trusted guests only.
+
+Try this build on a spare port with `python3 room.py --port 8768 --jellyfin`. Existing guest access on 8765 is unchanged. To test another viewer on this laptop, open a guest link in a second tab.

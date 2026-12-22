@@ -128,16 +128,23 @@ class Handler(BaseHTTPRequestHandler):
         if self.command!='HEAD':self.wfile.write(b)
     def do_GET(self):
         local=self.client_address[0]=='127.0.0.1'
-        art=re.fullmatch(r'/art/([a-f0-9]{32})/(Primary|Backdrop|Solo)',self.path)
+        match=re.fullmatch(r'(/art/[a-f0-9]{32}/(?:Primary|Backdrop|Solo)|/screen/[a-f0-9]{32})(?:/(.+))?',self.path)
+        path,suffix=match.groups() if match else (self.path,None)
+        art=re.fullmatch(r'/art/([a-f0-9]{32})/(Primary|Backdrop|Solo)',path)
         if jf and (art or self.path.startswith('/screen/')):
             kind=None
             if art and local:
                 kind=None if art[2]=='Solo' else art[2]
                 item=next((i for i,k in jf.art.copy().items() if k==art[1] and i in jf.items),None)
             else:
-                item=remote_streams.get(self.path)
+                item=remote_streams.get(path)
             if not item:return self.send_error(404)
-            try:jf.relay(self,item,kind)
+            try:
+                if suffix:
+                    if kind:return self.send_error(404)
+                    jf.track_request(self,item,suffix)
+                else:jf.relay(self,item,kind)
+            except (KeyError,TypeError,ValueError):self.send_error(502)
             except JellyfinError:self.send_error(502)
             except (OSError,http.client.HTTPException):self.close_connection=True
             return
@@ -148,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:self.send_error(404)
             return
         path=self.path[1:] or 'index.html'
-        if opts.share or path not in ['index.html','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
+        if opts.share or path not in ['index.html','tracks.js','hls.light.min.js','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
             return self.send_error(404)
         self.reply((root/path).read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
     do_HEAD=do_GET

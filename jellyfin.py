@@ -17,6 +17,7 @@ class Jellyfin:
         self.token = None
         self.user = None
         self.items = {}
+        self.track_cache = {}
         self.art = {}
         self.lock = threading.Lock()
 
@@ -32,7 +33,7 @@ class Jellyfin:
             headers["Content-Type"] = "application/json"
         if byte_range:
             headers["Range"] = byte_range
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=12)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60 if '/Subtitles/' in path or '/hls1/' in path else 12)
         try:
             try:
                 conn.request(method, path, body, headers)
@@ -121,3 +122,85 @@ class Jellyfin:
                     chunk=response.read(131072)
                     if not chunk:break
                     handler.wfile.write(chunk)
+
+    def track_info(self, item):
+        info = self.read('/Items/'+item+'/PlaybackInfo?'+urlencode({'userId':self.user}))
+        sources = info.get('MediaSources') or []
+        if not sources:
+            raise JellyfinError('No source')
+        source = next((s for s in sources if s.get('Id') == item),sources[0])
+        sid = source['Id']
+        if not re.fullmatch('[a-fA-F0-9-]{32,36}',sid):
+            raise JellyfinError('Invalid source')
+        tracks = {'Audio':[], 'Subtitle':[]}
+        for stream in source.get('MediaStreams') or []:
+            kind = stream.get('Type')
+            index = stream.get('Index')
+            if kind not in tracks or type(index) is not int or index < 0:
+                continue
+            codec = (stream.get('Codec') or '').lower()
+            text = stream.get('IsTextSubtitleStream') or codec in (
+                'srt','subrip','webvtt','vtt','mov_text','ass','ssa','text','ttml')
+            lang = stream.get('Language') or 'und'
+            title = stream.get('DisplayTitle') or stream.get('Title') or lang
+            tracks[kind].append(dict(index=index,lang=lang,title=title,
+                                     usable=bool(kind=='Audio' or text)))
+        return sid,tracks
+
+    def track_request(self, handler, item, suffix):
+        # Never use upstream playlist URLs, credentials or arbitrary client paths.
+        info = self.track_cache.get(item)
+        if suffix=='tracks' or not info:
+            info = self.track_info(item)
+            self.track_cache[item] = info
+        sid,tracks = info
+        if suffix=='tracks':
+            return handler.reply(json.dumps(tracks).encode(),'application/json')
+        sub = re.fullmatch(r'captions/([0-9]{1,6})\.vtt',suffix)
+        if sub:
+            idx=int(sub[1])
+            if not any(t['index']==idx and t['usable'] for t in tracks['Subtitle']):
+                return handler.send_error(404)
+            path=f'/Videos/{item}/{sid}/Subtitles/{idx}/Stream.vtt'
+            with self.request(path) as res:
+                body=res.read(8*1024*1024+1)
+            if len(body)>8*1024*1024 or not body.startswith((b'WEBVTT',b'\xef\xbb\xbfWEBVTT')):
+                return handler.send_error(502)
+            return handler.reply(body,'text/vtt; charset=utf-8')
+        audio=re.fullmatch(r'audio/([0-9]{1,6})/([a-f0-9]{32})/(main\.m3u8|[0-9]{1,7}\.ts)',suffix)
+        if not audio or not any(t['index']==int(audio[1]) for t in tracks['Audio']):
+            return handler.send_error(404)
+        index,session,part=audio.groups()
+        query=urlencode(dict(mediaSourceId=sid,deviceId=self.device,playSessionId=session,
+                             audioStreamIndex=index,audioCodec='aac',audioBitRate=192000,
+                             transcodingMaxAudioChannels=2,videoCodec='h264',videoBitRate=12000000,
+                             allowVideoStreamCopy='true',allowAudioStreamCopy='false',
+                             segmentContainer='ts',segmentLength=6,minSegments=1))
+        prefix='/Videos/'+item+'/'
+        if part=='main.m3u8':
+            with self.request(prefix+part+'?'+query) as response:
+                lines=response.read(8*1024*1024).decode('utf-8-sig').splitlines()
+            if not lines or lines[0]!='#EXTM3U' or '#EXT-X-ENDLIST' not in lines:
+                return handler.send_error(502)
+            output=[]
+            for line in lines:
+                if line.startswith('#'):
+                    if line.startswith(('#EXTM3U','#EXTINF:','#EXT-X-TARGETDURATION:',
+                                        '#EXT-X-VERSION:','#EXT-X-MEDIA-SEQUENCE:',
+                                        '#EXT-X-PLAYLIST-TYPE:','#EXT-X-ENDLIST','#EXT-X-INDEPENDENT-SEGMENTS')):
+                        output.append(line)
+                elif line.strip():
+                    match=re.fullmatch(r'hls1/main/([0-9]{1,7}\.ts)',line.split('?')[0],re.I)
+                    if not match:return handler.send_error(502)
+                    output.append(match[1].lower())
+            return handler.reply(('\n'.join(output)+'\n').encode(),'application/vnd.apple.mpegurl')
+        with self.request(prefix+'hls1/main/'+part+'?'+query) as res:
+            handler.send_response(200)
+            handler.send_header('Content-Type','video/mp2t')
+            if res.getheader('Content-Length'):
+                handler.send_header('Content-Length',res.getheader('Content-Length'))
+            handler.end_headers()
+            while True:
+                chunk=res.read(65536)
+                if not chunk:break
+                handler.wfile.write(chunk)
