@@ -17,10 +17,21 @@ const LIMIT: usize = 5;
 const CHAT_LIMIT: usize = 50;
 type Tx = mpsc::Sender<String>;
 pub type Rooms = HashMap<String, Party>;
+#[derive(Default)]
+struct Member {
+    name: String,
+    ready: bool,
+    call: Option<String>,
+    mic: bool,
+    camera: bool,
+}
+
+const CALL_LIMIT: usize = 4;
 pub struct Party {
     host: String,
     people: HashMap<String, Tx>,
     history: VecDeque<Value>,
+    members: HashMap<String, Member>,
     paused: bool,
     time: f64,
     rate: f64,
@@ -39,7 +50,121 @@ impl Party {
         }
     }
     fn count(&self) {
-        self.all(json!({"kind":"count","n":self.people.len()}))
+        self.all(json!({"kind":"count","n":self.people.len()}));
+        self.roster();
+    }
+    fn roster(&self) {
+        let mut members: Vec<_> = self.members.iter().collect();
+        members.sort_by_key(|(id, _)| (*id != &self.host, (*id).clone()));
+        let people: Vec<_> = members
+            .into_iter()
+            .map(|(id, m)| {
+                json!({
+                    "id":id,"name":m.name,"host":id==&self.host,"ready":m.ready,
+                    "call":m.call,"mic":m.mic,"camera":m.camera
+                })
+            })
+            .collect();
+        self.all(json!({"kind":"members","people":people}));
+    }
+    fn handle_social(&mut self, id: &str, v: &Value) {
+        if !self.members.contains_key(id) {
+            return;
+        }
+        match v["kind"].as_str().unwrap_or("") {
+            "viewer_ready" => {
+                if let Some(value) = v["value"].as_bool() {
+                    let m = self.members.get_mut(id).unwrap();
+                    if m.ready != value {
+                        m.ready = value;
+                        self.roster();
+                    }
+                }
+            }
+            "reaction" => {
+                if let Some(emoji) = v["emoji"].as_str() {
+                    if ["😂", "❤️", "😮", "👏", "🔥"].contains(&emoji) {
+                        self.all(
+                            json!({"kind":"reaction","name":self.members[id].name,"emoji":emoji}),
+                        );
+                    }
+                }
+            }
+            "call_join" => {
+                if let Some(call) = &self.members[id].call {
+                    self.send(id, json!({"kind":"call_joined","id":call}));
+                    return;
+                }
+                if self.members.values().filter(|m| m.call.is_some()).count() >= CALL_LIMIT {
+                    self.send(
+                        id,
+                        json!({"kind":"call_error","text":"The call is full (four participants)."}),
+                    );
+                    return;
+                }
+                let call = random_id();
+                self.members.get_mut(id).unwrap().call = Some(call.clone());
+                self.send(id, json!({"kind":"call_joined","id":call}));
+                self.roster();
+            }
+            "call_leave" | "call_state" => {
+                let m = self.members.get_mut(id).unwrap();
+                if m.call.is_none() || v["id"].as_str() != m.call.as_deref() {
+                    return;
+                }
+                if v["kind"] == "call_leave" {
+                    m.call = None;
+                    m.mic = false;
+                    m.camera = false;
+                } else {
+                    let mic = v["mic"] == true;
+                    let camera = v["camera"] == true;
+                    if m.mic == mic && m.camera == camera {
+                        return;
+                    }
+                    m.mic = mic;
+                    m.camera = camera;
+                }
+                self.roster();
+            }
+            "call_signal" => {
+                let Some(from) = self.members[id].call.as_deref() else {
+                    return;
+                };
+                if v["id"].as_str() != Some(from) {
+                    return;
+                }
+                let Some(to) = v["to"].as_str() else { return };
+                if from == to {
+                    return;
+                }
+                let Some((dest, _)) = self
+                    .members
+                    .iter()
+                    .find(|(_, m)| m.call.as_deref() == Some(to))
+                else {
+                    return;
+                };
+                let payload = &v["payload"];
+                let valid = match payload["type"].as_str() {
+                    Some("offer") if from < to => {
+                        payload["sdp"].as_str().is_some_and(|s| s.len() <= 24000)
+                    }
+                    Some("answer") if from > to => {
+                        payload["sdp"].as_str().is_some_and(|s| s.len() <= 24000)
+                    }
+                    Some("candidate") => payload["candidate"].is_object(),
+                    _ => false,
+                };
+                if valid {
+                    self.send(
+                        dest,
+                        json!({"kind":"call_signal","from":from,"to":to,"payload":payload}),
+                    );
+                }
+            }
+            _ => {}
+        }
     }
     fn handle(&mut self, id: &str, name: &str, v: &Value) {
         let owner = id == self.host;
@@ -84,7 +209,7 @@ impl Party {
                 }
                 self.send(to, json!({"kind":"signal","from":id,"payload":payload}))
             }
-            _ => {}
+            _ => self.handle_social(id, v),
         }
     }
 }
@@ -97,7 +222,13 @@ fn trim(s: &str, n: usize) -> String {
         .collect()
 }
 
-async fn register(app: &App, hello: &Value, id: &str, tx: Tx) -> Result<String, &'static str> {
+async fn register(
+    app: &App,
+    hello: &Value,
+    id: &str,
+    name: &str,
+    tx: Tx,
+) -> Result<String, &'static str> {
     let mut rooms = app.rooms.lock().await;
     let host = hello["kind"] == "create";
     let code = if host {
@@ -111,6 +242,7 @@ async fn register(app: &App, hello: &Value, id: &str, tx: Tx) -> Result<String, 
                 host: id.into(),
                 people: HashMap::new(),
                 history: VecDeque::new(),
+                members: HashMap::new(),
                 paused: true,
                 time: 0.0,
                 rate: 1.0,
@@ -137,19 +269,23 @@ async fn register(app: &App, hello: &Value, id: &str, tx: Tx) -> Result<String, 
         return Err("Room full. Four guests can watch with the host.");
     }
     room.people.insert(id.into(), tx);
+    room.members.insert(
+        id.into(),
+        Member {
+            name: name.into(),
+            ..Default::default()
+        },
+    );
     let url = if host {
         None
     } else {
         room.relay.as_mut().map(|r| r.grant(id))
     };
-    let servers = if room.relay.is_none() {
-        ice(app, id)
-    } else {
-        json!([])
-    };
+    // Calls need ICE even if the movie uses HTTP relay.
+    let servers = ice(app, id);
     room.send(
         id,
-        json!({"kind":"ready","code":code,"host":room.host,"history":room.history,
+        json!({"kind":"ready","code":code,"viewer":id,"host":room.host,"history":room.history,
                           "ice":servers,"url":url,"relay":room.relay.is_some(),"rate":room.rate,"time":room.time,"paused":room.paused,"n":room.people.len()}),
     );
     if !host && room.relay.is_none() {
@@ -163,6 +299,7 @@ async fn leave(app: &App, code: &str, id: &str) {
     let mut rooms = app.rooms.lock().await;
     if let Some(room) = rooms.get_mut(code) {
         room.people.remove(id);
+        room.members.remove(id);
         if let Some(r) = &mut room.relay {
             r.revoke(id)
         }
@@ -188,7 +325,7 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
     let name = if name.is_empty() { "Guest" } else { &name };
     let id = random_id();
     let (tx, mut rx) = mpsc::channel(96);
-    let code = match register(&app, &hello, &id, tx).await {
+    let code = match register(&app, &hello, &id, name, tx).await {
         Ok(c) => c,
         Err(reason) => {
             let _ = socket
@@ -205,6 +342,7 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
     let mut count = 0;
     let mut chats = 0;
     let mut retries = 0;
+    let mut social = 0;
     loop {
         let out = tokio::select! {
             next=rx.recv()=>match next {Some(s)=>Message::Text(s.into()),None=>break},
@@ -224,11 +362,12 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
                     }
                     Some(Ok(Message::Text(s)))=>{
                         if s.len()>32768{break}
-                        if budget.elapsed()>=Duration::from_secs(5){budget=Instant::now();count=0;chats=0;retries=0;}
+                        if budget.elapsed()>=Duration::from_secs(5){budget=Instant::now();count=0;chats=0;retries=0;social=0;}
                         count+=1;
                         if count>250{break}
                         let Ok(v)=serde_json::from_str::<Value>(&s) else{break};
                         if v["kind"]=="chat" {chats+=1;if chats>12{continue}}
+                        if matches!(v["kind"].as_str(),Some("viewer_ready"|"reaction"|"call_join"|"call_state")) {social+=1;if social>15{continue}}
                         if v["kind"]=="retry"{retries+=1;if retries>2{continue}}
                         let mut rooms=app.rooms.lock().await;
                         let Some(room)=rooms.get_mut(&code) else{break};
@@ -258,6 +397,7 @@ mod tests {
             host: "host".into(),
             people: HashMap::new(),
             history: VecDeque::new(),
+            members: HashMap::new(),
             paused: true,
             time: 0.0,
             rate: 1.0,
@@ -299,6 +439,83 @@ mod tests {
             json!({"kind":"chat","text":"5","name":"Vic","host":false})
         );
         assert_eq!(trim(&"x".repeat(900), 300).len(), 300)
+    }
+    #[test]
+    fn call_and_reaction_membership_is_server_owned() {
+        let mut room = sample();
+        let (a, mut rx_a) = mpsc::channel(32);
+        let (b, mut rx_b) = mpsc::channel(32);
+        room.people.insert("host".into(), a);
+        room.people.insert("b".into(), b);
+        room.members.insert(
+            "host".into(),
+            Member {
+                name: "Host".into(),
+                ..Default::default()
+            },
+        );
+        room.members.insert(
+            "b".into(),
+            Member {
+                name: "Friend".into(),
+                ..Default::default()
+            },
+        );
+        room.handle("b", "Friend", &json!({"kind":"viewer_ready","value":true}));
+        assert!(room.members["b"].ready);
+        room.handle("b", "Friend", &json!({"kind":"call_join"}));
+        room.handle("host", "Host", &json!({"kind":"call_join"}));
+        let own = room.members["b"].call.clone().unwrap();
+        let other = room.members["host"].call.clone().unwrap();
+        while rx_a.try_recv().is_ok() {}
+        while rx_b.try_recv().is_ok() {}
+        room.handle("b","Friend",&json!({"kind":"call_signal","id":"forged","to":other,"payload":{"type":"candidate","candidate":{}}}));
+        assert!(rx_a.try_recv().is_err());
+        room.handle("b","Friend",&json!({"kind":"call_signal","id":own,"to":other,"payload":{"type":"candidate","candidate":{}}}));
+        let signal: Value = serde_json::from_str(&rx_a.try_recv().unwrap()).unwrap();
+        assert_eq!(signal["from"], own);
+        room.handle(
+            "b",
+            "Friend",
+            &json!({"kind":"reaction","emoji":"<script>"}),
+        );
+        assert!(rx_a.try_recv().is_err());
+        room.handle(
+            "b",
+            "Friend",
+            &json!({"kind":"reaction","emoji":"🔥","name":"fake"}),
+        );
+        let reaction: Value = serde_json::from_str(&rx_a.try_recv().unwrap()).unwrap();
+        assert_eq!(reaction["name"], "Friend");
+        room.handle("b", "Friend", &json!({"kind":"call_leave","id":own}));
+        assert!(room.members["b"].call.is_none());
+    }
+    #[test]
+    fn call_has_four_seats_and_departure_releases_one() {
+        let mut room = sample();
+        for i in 0..5 {
+            let id = format!("p{i}");
+            let (tx, _rx) = mpsc::channel(16);
+            room.people.insert(id.clone(), tx);
+            room.members.insert(
+                id.clone(),
+                Member {
+                    name: id.clone(),
+                    ..Default::default()
+                },
+            );
+            room.handle(&id, &id, &json!({"kind":"call_join"}));
+        }
+        assert_eq!(
+            room.members.values().filter(|m| m.call.is_some()).count(),
+            4
+        );
+        assert!(room.members["p4"].call.is_none());
+        let call = room.members["p0"].call.clone().unwrap();
+        room.handle("p0", "p0", &json!({"kind":"call_leave","id":call}));
+        room.handle("p4", "p4", &json!({"kind":"call_join"}));
+        assert!(room.members["p0"].call.is_none());
+        assert!(room.members["p4"].call.is_some());
     }
     #[test]
     fn signals_only_flow_between_host_and_guest() {

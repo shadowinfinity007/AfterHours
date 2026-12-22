@@ -63,7 +63,11 @@ fn ice(app: &App, peer: &str) -> Value {
 
 async fn socket(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
     if headers.get(header::ORIGIN).and_then(|s| s.to_str().ok()) != Some(&app.origin) {
-        eprintln!("WebSocket rejected: origin mismatch; expected {}, received {:?}", app.origin, headers.get(header::ORIGIN));
+        eprintln!(
+            "WebSocket rejected: origin mismatch; expected {}, received {:?}",
+            app.origin,
+            headers.get(header::ORIGIN)
+        );
         return (StatusCode::FORBIDDEN, "WebSocket origin mismatch").into_response();
     }
     let Ok(permit) = app.limit.clone().try_acquire_owned() else {
@@ -91,7 +95,7 @@ async fn protect(req: Request, next: Next) -> Response {
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(
         "permissions-policy",
-        HeaderValue::from_static("microphone=(), camera=(), geolocation=()"),
+        HeaderValue::from_static("microphone=(self), camera=(self), geolocation=()"),
     );
     h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"));
     res
@@ -142,10 +146,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         (address, origin)
     } else {
-        (
-            Ipv4Addr::LOCALHOST,
-            format!("http://127.0.0.1:{port}"),
-        )
+        (Ipv4Addr::LOCALHOST, format!("http://127.0.0.1:{port}"))
     };
     let local = origin.starts_with("http://");
     let turn = match (env::var("TURN_URLS"), env::var("TURN_SECRET")) {
@@ -206,6 +207,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/icons.js",
             get(|| async { script(include_str!("../web/icons.js")) }),
         )
+        .route("/calls.js", get(|| async { script(include_str!("../web/calls.js")) }))
         .route(
             "/app.js",
             get(|| async { script(include_str!("../web/app.js")) }),
@@ -220,9 +222,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let listener = TcpListener::bind((addr, port)).await?;
     if local {
-        println!(
-            "Local test only. Open on this laptop:\n{origin}/"
-        );
+        println!("Local test only. Open on this laptop:\n{origin}/");
     } else {
         println!("Ready behind an HTTPS proxy for {origin}. Anyone can create a room.");
     }

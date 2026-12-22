@@ -7,7 +7,7 @@ function clean(){
  disconnectRoom?.();disconnectRoom=undefined
  if($('video')){const old=$('video');old.pause();old.removeAttribute('src');old.load()}
  if(url){URL.revokeObjectURL(url);url=null}
- panel.replaceChildren()
+ panel.classList.remove("cinema");panel.replaceChildren()
 }
 modal.onclose=clean
 function show(title,html){
@@ -178,7 +178,17 @@ function watch(ws,room,file,audio){
      '<button type="button" hidden id="sync">Allow playback</button></div>')+
    '<div class="meta"><span id="count"></span>'+
    (owner?'<div class="jump"><input id="when" type="text" maxlength="10" inputmode="text" placeholder="mm:ss" aria-label="Timestamp" title="Seconds, mm:ss or h:mm:ss"><button type="button" id="go">Jump</button></div>':'')+'<span id="playback"></span><button id="retry" hidden>Reconnect</button></div>'+
-   '<p role="status" id="status"></p><div id="log" class="feed" role="log" aria-live="polite"></div>'+
+   '<p role="status" id="status"></p>'+
+   '<div id="socialBar" class="socialBar"><button type="button" id="readyToggle" aria-pressed="false">I’m ready</button>'+
+   '<button type="button" id="cinemaToggle" aria-pressed="false">Cinema mode</button>'+
+   '<div id="reactions" aria-label="Reactions">'+['😂','❤️','😮','👏','🔥'].map(x=>'<button type="button" aria-label="React '+x+'">'+x+'</button>').join('')+'</div></div>'+
+   '<p id="reactionBurst" role="status"></p>'+
+   '<details id="viewerList" open><summary>Viewers <span id="readyCount"></span></summary><ul id="members"></ul></details>'+
+   '<div id="callsPanel"><div class="callBar"><button type="button" id="callJoin">Join call</button>'+
+   '<div id="callControls" hidden><button type="button" id="micToggle">Mic on</button><button type="button" id="camToggle">Camera on</button>'+
+   '<button type="button" id="hearCall" hidden>Hear audio</button></div></div>'+
+   '<p id="callStatus" role="status"></p><div id="callTiles" hidden><div class="callTile" id="selfTile" hidden><span>You</span></div></div></div>'+
+   '<div id="log" class="feed" role="log" aria-live="polite"></div>'+
    '<form><input required maxlength="300" aria-label="Chat message" placeholder="Message the room" autocomplete="off"><button>Send</button></form>'+
    '<p id="note"></p>')
  const v=$('video'),status=$('#status'),retry=$('#retry'),log=$('#log'),playback=$('#playback')
@@ -189,6 +199,32 @@ function watch(ws,room,file,audio){
    ws.send(JSON.stringify(m));return true
  }
  let beat=null,position=room.time||0
+ const calls=createRoomCalls({send,ice:room.ice,root:$('#callsPanel')})
+ const readyToggle=$('#readyToggle'), cinemaToggle=$('#cinemaToggle')
+ let isReady=false,reactionTimer=null
+ readyToggle.onclick=()=>send({kind:'viewer_ready',value:!isReady})
+ cinemaToggle.onclick=()=>{
+   const on=panel.classList.toggle('cinema')
+   cinemaToggle.setAttribute('aria-pressed',String(on));cinemaToggle.textContent=on?'Show chat':'Cinema mode'
+ }
+ const reactionBurst=$('#reactionBurst')
+ $('#reactions').querySelectorAll('button').forEach(button=>button.onclick=()=>send({kind:'reaction',emoji:button.textContent}))
+ function renderMembers(people){
+   const list=$('#members')
+   list.replaceChildren()
+   let ready=0
+   for(const member of people){
+     const li=document.createElement('li'),name=document.createElement('span'),badge=document.createElement('span')
+     name.textContent=member.name+(member.host?' · host':'')+(member.id===room.viewer?' · you':'')
+     if(member.ready)ready++
+     badge.textContent=member.ready?'Ready':'Not ready';badge.className=member.ready?'isReady':'notReady'
+     li.append(name,badge);list.append(li)
+   }
+   isReady=!!people.find(m=>m.id===room.viewer)?.ready
+   readyToggle.setAttribute('aria-pressed',String(isReady));readyToggle.textContent=isReady?'Ready ✓':'I’m ready'
+   $('#readyCount').textContent=ready+'/'+people.length+' ready'
+   calls.updateMembers(people)
+ }
  const note=$('#note')
  if(local)note.textContent='Local preview · Open the invite in another tab on this laptop.'
  else if(!relay&&!room.ice.some(s=>Array.isArray(s.urls)))note.textContent='Direct connections only. Some networks may require a TURN relay.'
@@ -216,7 +252,7 @@ function watch(ws,room,file,audio){
  }
  function stop(){
    if(!active)return
-   active=false;clearInterval(beat);releaseViewer()
+   active=false;clearInterval(beat);clearTimeout(reactionTimer);calls.stop();panel.classList.remove('cinema');releaseViewer()
    for(const id of peers.keys())drop(id)
    ws.onclose=ws.onmessage=null
    ws.close()
@@ -231,7 +267,7 @@ function watch(ws,room,file,audio){
    $('#count').textContent='Room closed'
    playback.textContent=''
    $('form input').disabled=$('form button').disabled=true
-   $('#inviteBar').hidden=true
+   $('#inviteBar').hidden=true;readyToggle.disabled=true;$('#reactions').querySelectorAll('button').forEach(b=>b.disabled=true)
  }
  function problem(text){
    if(!active)return
@@ -315,6 +351,12 @@ function watch(ws,room,file,audio){
    }
    else if(m.kind==='chat')line(m)
    else if(m.kind==='count')count(m.n)
+   else if(m.kind==='members')renderMembers(m.people)
+   else if(m.kind==='reaction'){
+     reactionBurst.textContent=m.name+' '+m.emoji
+     clearTimeout(reactionTimer);reactionTimer=setTimeout(()=>reactionBurst.textContent='',3000)
+   }
+   else if(m.kind.startsWith('call_'))calls.handle(m)
    else if(m.kind==='end')ended('The host ended this screening.')
    else if(m.kind==='paused'){if(!owner){const changed=paused!==m.value
      paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()

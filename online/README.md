@@ -1,4 +1,4 @@
-# AfterHours 0.4.3 beta | Movies and text chat
+# AfterHours 0.5 beta | Movies, chat and calls
 
 This is a separate Rust server and a copy of the AfterHours interface. Extract the ZIP into your existing AfterHours checkout. It adds only the online directory. It leaves the earlier index.html, backend and room.py alone.
 
@@ -8,7 +8,7 @@ In a room, the host can play, pause, drag the timeline or use **Jump**. Enter se
 
 The server accepts shared playback changes only from the socket that created the room. The guest UI follows that clock even after local media-key events. This does not prevent someone with access to the movie bytes from playing a separate copy.
 
-To upgrade from 0.4, stop the older process, save any changes you have made under online, and replace that folder with this release. Restart and create a fresh invite. The web files are embedded in the executable.
+To upgrade from 0.4.x, stop the older process, save any changes you have made under online, and replace that folder with this release. Restart and create a fresh invite. The web files are embedded in the executable.
 
 ## First test on your laptop
 
@@ -26,9 +26,18 @@ On the laptop the default port is 8787. The address 127.0.0.1 works only on this
 
 - **Server stream** supports MP4, M4V and WebM up to 100 GiB. The browser requests byte ranges, Rust requests those slices over the host WebSocket, and the host browser reads only the selected file. There is no initial whole-file upload or server-side movie file. Up to 256 KiB is requested per block. A browser can buffer ahead or request the entire film. Viewers can save a copy. The server handles the media bytes, and bandwidth grows with each viewer. No transcoding is performed. Use a file all devices can decode.
 - **WebRTC** is experimental. The host starts playback to begin capturing the movie. Guests receive live streams. Connection setup uses the Rust server. Streaming may go directly to viewers or through a configured TURN service. This mode can reveal your network address to peers. It does not automatically switch to server streaming. If a connection fails, create a fresh room using Server stream.
-- Both modes allow one host and up to four guests. Chat is text only. The most recent 50 messages stay in server memory until the host leaves. A guest can rejoin an active room with the original invite. Names are self-chosen. Treat anyone with the invitation as a potential viewer.
+- Both modes allow one host and up to four guests. The most recent 50 text messages stay in server memory until the host leaves. A guest can rejoin an active room with the original invite. Names are self-chosen. Treat anyone with the invitation as a potential viewer.
 - Keep the host tab visible and the screen awake. A suspended host or a lost host socket can end a room. Latency and buffering can cause drift. The server-stream player checks the host clock every 750 ms during playback and corrects large differences. Guest playback positions can briefly diverge while decoding. In the WebRTC preview, seeking a paused movie may show the new frame only when playback resumes.
-- The original local artwork appears when you launch from a checkout containing hero.jpg and 0.jpg through 6.jpg. Hosted mode uses a stripped-down room lobby without sample posters. Solo playback still works. No voice, webcam, volunteer handoff or account system in this preview.
+- The original local artwork appears when you launch from a checkout containing hero.jpg and 0.jpg through 6.jpg. Hosted mode uses a stripped-down room lobby without sample posters. Solo playback still works. No volunteer handoff, Jellyfin integration, alternative audio tracks or account system in this preview.
+
+## Watching together and calls
+
+- Viewers can toggle **I’m ready**. The ready count is informational. Only the host starts and controls the movie.
+- Send any of five reactions. The reaction appears briefly for everybody. Cinema mode hides chat and the viewer list only in your own tab.
+- **Join call** joins a listen-only call without requesting camera or microphone access. Select **Mic on** or **Camera on** to give the browser permission separately. Switch either off to stop that capture track. Leave call or close the room to stop all call tracks.
+- There are four call seats (including the host, if they join), independent of the five movie seats. Calls use their own WebRTC peer connections, so they work with either movie streaming mode. Call audio is separate from movie audio; adjust each caller’s volume independently. Use headphones. Click Hear audio if autoplay blocks the audio.
+- A call requires HTTPS or localhost. Direct WebRTC may fail between restrictive networks. Configure a quota-limited TURN relay for calls and WebRTC movies; the HTTP movie relay does not relay voice or camera media. No call recording is built in. Keep invitations private. Peer connections may reveal IP addresses.
+- The current implementation keeps a mesh of peer connections, so each participant uploads to every other caller. Camera resolution targets 320 × 240 at 12 fps. A slow upload can affect both movie playback and calls.
 
 ## Hosting for friends on different networks
 
@@ -47,7 +56,7 @@ Once the HTTPS endpoint is live, open it and select **Watch together**. Anyone c
 
 ## Rebuild and check
 
-The previous packaged build used Rust 1.91.1. This source update has not been compiled or browser-tested. From the online folder run these commands separately.
+The project uses Rust 1.91.1 in Docker. Tests are included. From the online folder run these commands separately.
 
 ```powershell
 cargo test --locked
@@ -61,10 +70,16 @@ For browser checks, stop any running server on the same port. Install Playwright
 py tests/browser.py ..\Movies\Room-test.webm phone
 ```
 
-The optional direct argument selects WebRTC. The test suite uses Linux Chromium with a generated 40-second WebM with audio. Server streaming passed for two browser guests, phone-sized views, local HTTPS proxying, playback, paused seeking, chat, late joining and session closure. The host-only controls were tested in Server stream mode, including attempts to play or seek while paused, local pause and rate changes during playback, fullscreen and changes of timestamp. The local test environment could not establish a WebRTC media path. Physical phones, Windows execution, the Docker image and public networking remain unverified.
+The optional direct argument selects WebRTC movie streaming. Test the social and call UI with synthetic camera and microphone tracks (no physical device access):
 
-The binary embeds web/index.html, web/app.js and the Lucide icon bundle. Rebuild it after changing the UI. Source files are in src. The bin and target directories are excluded from Git.
+```powershell
+py tests/social_browser.py ..\Movies\Room-test.webm
+```
 
-## Connection troubleshooting (0.4.3)
+Validation for 0.5.0-beta.1: six Rust unit tests passed. Local Chromium tests passed server-stream playback, chat, host-only seeking, ready states, reactions, cinema mode, three-person WebRTC calls with synthetic camera and microphone tracks, and device cleanup on call exit and room close. Direct WebRTC *movie* streaming did not establish a media connection in the headless test environment on either the input 0.4.3 build or this 0.5 release. Use Server stream for the first movie-plus-call test. Real calls across different networks, physical phones, Windows execution and the Docker deployment need separate verification.
 
-Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.4.3-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.
+The binary embeds web/index.html, web/app.js, web/calls.js and the Lucide icon bundle. Rebuild it after changing the UI. Source files are in src. The bin and target directories are excluded from Git.
+
+## Connection troubleshooting (0.5)
+
+Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.0-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.

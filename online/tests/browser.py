@@ -55,12 +55,14 @@ with ExitStack() as stack:
     owner=proc.stdout.readline().strip()
     pw=stack.enter_context(sync_playwright())
     args=['--no-sandbox','--disable-gpu','--disable-background-timer-throttling']
-    if 'loop' in sys.argv:args.append('--allow-loopback-in-peer-connection')
+    if 'loop' in sys.argv:args.extend(['--allow-loopback-in-peer-connection','--disable-features=WebRtcHideLocalIpsWithMdns'])
     b=pw.chromium.launch(executable_path=os.environ.get('CHROME'),args=args)
     stack.callback(b.close)
     h,g=page('phone' in sys.argv),page('desktop' not in sys.argv)
     if 'fallback' in sys.argv:h.add_init_script("HTMLVideoElement.prototype.captureStream=undefined")
     h.goto(owner)
+    if not h.locator("#nick").is_visible():
+        (h.locator("#openRoom") if h.locator("#openRoom").is_visible() else h.locator("main button").first).click()
     h.fill('#nick','Sree')
     h.set_input_files('#movie',str(clip))
     if 'direct' in sys.argv:h.select_option('#mode','direct')
