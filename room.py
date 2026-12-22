@@ -7,7 +7,9 @@ root = Path(__file__).resolve().parent
 args = argparse.ArgumentParser()
 args.add_argument('--share',type=Path,help='volunteer only this video')
 args.add_argument('--ip',help='your own Wi-Fi IPv4 address')
+args.add_argument('--port',type=int,default=8765,help='room server port')
 opts = args.parse_args()
+if not 1 <= opts.port <= 65535:args.error('Invalid port')
 ip = opts.ip
 if not ip:
     try:
@@ -17,7 +19,7 @@ if not ip:
     except OSError:
         ip='127.0.0.1'
 ip=str(ipaddress.IPv4Address(ip))
-port=8766 if opts.share else 8765
+port=8766 if opts.share else opts.port
 base='http://'+ip+':'+str(port)
 token=lambda: secrets.token_hex(16)
 admin=token()
@@ -42,12 +44,27 @@ def handle(path,d,local):
         code=secrets.token_hex(5)
         src=publish(f)
         rooms[code]=dict(key=token(),original=src,src=src,source='Room owner',offer=None,
-                         messages=[],time=0,paused=True,beat=-100,revision=0,title=f.name)
+                         people={}, reactions=[], messages=[],time=0,paused=True,beat=-100,revision=0,title=f.name)
         return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code)
     r=rooms[d['code']]
     owner=d.get('key')==r['key']
     name=str(d.get('name','Guest')).strip()[:24] or 'Guest'
-    if path=='/chat':
+    # Each tab sends a heartbeat. Never send its private ID to other viewers.
+    people=r['people']
+    for pid in list(people):
+        if now-people[pid]['seen']>12:
+            del people[pid]
+    pid=d.get('viewer','')
+    r['reactions']=[x for x in r['reactions'] if now-x['at']<3]
+    if path=='/state' and pid:
+        if not re.fullmatch('[a-f0-9]{32}',pid):raise ValueError
+        if pid not in people and len(people)>=50:raise ValueError
+        people[pid]=dict(seen=now,name=name,owner=owner,ready=d.get('ready') is True)
+    if path=='/react':
+        emoji=d['emoji']
+        if pid not in people or emoji not in ['😂','❤️','😮','👏','🔥']:raise ValueError
+        r['reactions']=(r['reactions']+[dict(id=token(),at=now,name=name,emoji=emoji)])[-12:]
+    elif path=='/chat':
         msg=str(d['text']).strip()[:300]
         if msg:r['messages']=(r['messages']+[name+' · '+msg])[-50:]
     elif path=='/offer' and not owner:
@@ -72,6 +89,8 @@ def handle(path,d,local):
     else:raise ValueError
     age=now-r['beat']
     return dict(src=r['src'],title=r['title'],source=r['source'],revision=r['revision'],
+                people=[dict(name=x['name'],owner=x['owner'],ready=x['ready']) for x in people.values()],
+                reactions=[dict(id=x['id'],name=x['name'],emoji=x['emoji']) for x in r['reactions']],
                 offer=r['offer'] if owner else None,messages=r['messages'],
                 time=r['time']+(0 if r['paused'] else min(age,3)),paused=r['paused'] or age>4)
 
@@ -151,7 +170,7 @@ if __name__=='__main__':
         if not valid(opts.share):args.error('Choose one MP4, WebM, M4V or OGV file.')
         print('Volunteer link (keep private):',base+publish(opts.share),flush=True)
     else:
-        print('Owner link (open on this laptop only): http://127.0.0.1:8765/#owner='+admin)
+        print('Owner link (open on this laptop only): http://127.0.0.1:'+str(port)+'/#owner='+admin)
         print('Guests on Wi-Fi:',base,flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

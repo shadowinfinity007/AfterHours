@@ -53,3 +53,12 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 Interstellar background from https://hdqwalls.com/download/2560x1440/interstellar-movie-wide
 Artwork belongs to its respective owners. Replace or clear rights before public use.
 Icons from Lucide, included license in LUCIDE-LICENSE.txt.
+
+## Try the new watch room alongside the stable version
+
+Run `python3 room.py --port 8767` from this checkout and open the new owner link. Leave the existing server on 8765. For a quick test, use the sample video and open the guest invite in another browser tab.
+
+- Each active tab counts as one viewer. Names are unverified. A disconnected tab disappears after about 12 seconds.
+- Tap **I’m ready** in both tabs. The host decides when to press play. Ready status is a signal and does not start the video.
+- Send a reaction and try **Cinema mode**. This hides the chat and viewer list for you alone.
+- The port option changes the listening port. The IP option only changes the address in invites. Existing Tailscale rules for port 8765 do not automatically cover 8767. Keep this test private.

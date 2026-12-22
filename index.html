@@ -12,6 +12,46 @@ dialog{background:#121212;color:white;border:1px solid #444;border-radius:20px;w
 @media(max-width:850px){h1{font-size:min(7.8vw,32px)}main{height:auto;min-height:425px;padding-bottom:22px}main div{flex-wrap:wrap}header b{margin-right:auto}section{background-size:auto, max(100%,670px) auto}dialog{padding:15px}}
 @media(max-width:380px){main button{padding:0 8px!important;font-size:12px}main div{gap:5px}h2{font-size:17px}}
 select{font:inherit;background:#242424;color:white;padding:12px;border-radius:8px;max-width:100%}summary{cursor:pointer;color:#ccc;margin-top:20px}#file,#source{overflow-wrap:anywhere;max-width:100%}#status{margin:6px 0}#log{margin:12px 0}dialog video{max-height:45vh}#prompt{padding:12px;background:#262626;border-radius:10px}button:disabled{opacity:.5}
+dialog.screening{width:min(96vw,1420px);background:#09090a;border-color:#353537;padding:20px 24px}
+.screening::backdrop{background:#000e;backdrop-filter:blur(10px)}
+.screening div{margin:0;gap:10px}
+.screening button{height:39px;font:600 14px Arial,sans-serif;padding:0 15px}
+.screening #heading{font-size:18px;letter-spacing:.1px}
+.screening #inviteRow{margin-top:12px}
+.screening #invite{font-size:14px;color:#cdced2}
+.screening .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,26%);align-items:start;margin-top:18px;gap:20px}
+.screening .stage,.screening .social{display:block;min-width:0}
+.screening .picture{position:relative;overflow:hidden;border-radius:14px;background:black}
+.screening video{aspect-ratio:16/9;max-height:57vh;width:100%}
+.screening .meta,.screening .actions,.screening .line,.screening #people div{justify-content:space-between;margin:12px 0}
+.screening #file{border:none;padding:0;letter-spacing:-.5px;font-size:20px}
+.screening #status{font-size:13px;color:#aaa}
+.screening .social{background:#151516;border:1px solid #303032;padding:16px;border-radius:14px}
+.screening .line{margin:0}
+.screening h3{font-size:16px;margin:0}
+.screening #people{display:block;max-height:140px;overflow:auto}
+.screening #people div{flex-wrap:nowrap}
+.screening #people span:first-child{overflow-wrap:anywhere;color:white}
+.screening #people span:last-child,.screening #count{font-size:13px;color:#bbb;white-space:nowrap}
+.screening #ready{width:100%;justify-content:center;margin:4px 0 20px}
+.screening #ready[aria-pressed=true]{color:black;background:white}
+.screening #log{display:block;font-size:14px;min-height:100px;max-height:22vh;color:#dedee1}
+.screening form input{font-size:14px;padding:10px}
+.screening #reactions{gap:6px}
+.screening #reactions button{background:#202022;padding:0;width:36px;height:36px;justify-content:center;font-size:18px;border-radius:50%}
+.screening #burst{position:absolute;top:10px;right:10px;pointer-events:none;flex-direction:column;align-items:end}
+#burst span{background:#111e;padding:8px 14px;border-radius:28px;color:white;max-width:200px;overflow-wrap:anywhere}
+.screening.cinema .layout{display:block}
+.screening.cinema .social,.screening.cinema #inviteRow{display:none}
+.screening.cinema video{max-height:68vh}
+@media(max-width:900px){
+ dialog.screening{padding:12px}
+ .screening .layout{display:block}
+ .screening .social{margin-top:16px}
+ .screening #heading{font-size:16px}
+ .screening .actions{justify-content:center}
+ .screening #file{font-size:17px}
+}
 </style>
 <dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" onclick="modal.close()">✕</button></div><summarybox id="panel"></summarybox></dialog>
 <script>
@@ -20,7 +60,7 @@ const titles=['Dune: Part Two','The Dark Knight','Fight Club','The Godfather','O
 let saved=[],timer,url,epoch=0
 try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
 function clean(){
- epoch++;clearInterval(timer)
+ epoch++;clearInterval(timer);modal.classList.remove('screening','cinema')
  if($('video')){const old=$('video');old.pause();old.removeAttribute('src');old.load()}
  if(url)URL.revokeObjectURL(url)
  panel.replaceChildren()
@@ -70,7 +110,7 @@ const entry=new URLSearchParams(location.hash.slice(1))
 const admin=entry.get('owner')
 async function rooms(){
  if(location.protocol==='file:')return show('Watch together','<p>Start the room server with <code>python3 room.py</code> in the project folder and open the owner link it prints. Friends can open the invite link on your Wi-Fi.</p><div><button onclick="play()">Play solo</button></div>')
- show('Watch together','<p>Join a private screening on this Wi-Fi.</p><div><input id="nick" maxlength="24" placeholder="Your name"></div><div id="owner" hidden><select aria-label="Choose movie"></select><button id="create">Create room</button></div><div><input id="code" placeholder="Room code"><button id="join">Join</button></div><p id="status"></p>')
+ show('Watch together','<p>Join using your room code on Wi-Fi or Tailscale.</p><div><input id="nick" maxlength="24" placeholder="Your name"></div><div id="owner" hidden><select aria-label="Choose movie"></select><button id="create">Create room</button></div><div><input id="code" placeholder="Room code"><button id="join">Join</button></div><p id="status"></p>')
  const e=epoch
  $('#code').value=entry.get('join')||''
  async function enter(create){
@@ -111,12 +151,74 @@ function watch(room,initial){
  const owner=!!room.key
  show('Room '+room.code,
  '<div id="inviteRow" hidden><input aria-label="Guest link" readonly id="invite"><button id="copy">Copy invite</button></div>'+
- '<video controls playsinline></video><div><span id="file"></span><em></em><span id="source"></span></div><p id="status"></p>'+
- '<div id="prompt" hidden><span></span><button id="accept">Accept</button><button id="decline">Decline</button></div><div><button hidden id="reset">Return stream to me</button></div>'+
- '<summarybox id="log" style="display:block"></summarybox><form><input maxlength="300" required placeholder="Message the room"><button>Send</button></form>'+
+ `<div class="layout">
+ <div class="stage">
+ <div class="picture"><video controls playsinline></video><div id="burst"></div></div>
+ <div class="meta"><strong id="file"></strong><em></em><span id="source"></span></div>
+ <div class="actions"><button id="focus" aria-pressed="false">Cinema mode</button>
+ <div id="reactions" aria-label="Quick reactions"></div></div>
+ <p id="status" role="status"></p>
+ <div id="prompt" hidden><span></span><button id="accept">Accept</button><button id="decline">Decline</button></div>
+ <button hidden id="reset">Return stream to me</button>
+ </div>
+ <div class="social">
+ <div class="line"><h3>In the room</h3><span id="count"></span></div>
+ <div id="people"></div>
+ <button id="ready" aria-pressed="false">I’m ready</button>
+ <h3>Group chat</h3>
+ <div id="log" role="log">Say hello to the room.</div>
+ <form><input maxlength="300" required aria-label="Message" placeholder="Message the room"><button>Send</button></form>
+ </div></div>`+
  (owner?'':'<details><summary>Volunteer to stream</summary><p>Only if you have the same file and agree to use your bandwidth. Run the share command in README.md on your laptop. Paste the volunteer link below. The room owner decides whether to switch.</p><div><input id="link" placeholder="Volunteer link"><button id="offer">Offer stream</button></div></details>'))
  const v=$('video'),status=$('#status'),e=epoch
  let busy=false,rev=-1,src='',ready=false,latest=initial,logText='',request='',switching=false
+ modal.classList.add('screening')
+ room.viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
+ let isReady=false,previous='',seen=new Set()
+ $('#ready').onclick=ev=>{
+   isReady=!isReady
+   ev.currentTarget.setAttribute('aria-pressed',String(isReady))
+   ev.currentTarget.textContent=isReady?'✓ Ready · Undo':'I’m ready'
+   tick()
+ }
+ $('#focus').onclick=ev=>{
+   const wide=modal.classList.toggle('cinema')
+   ev.currentTarget.textContent=wide?'Show chat':'Cinema mode'
+   ev.currentTarget.setAttribute('aria-pressed',String(wide))
+ }
+ for(const emoji of ['😂','❤️','😮','👏','🔥']){
+   const btn=document.createElement('button')
+   btn.textContent=emoji
+   btn.onclick=async()=>{
+     try{await api('react',{...room,emoji});tick()}
+     catch{if(e===epoch)status.textContent='Reaction could not be sent.'}
+   }
+   $('#reactions').append(btn)
+ }
+ function updateSocial(data){
+   const snapshot=JSON.stringify(data.people)
+   if(snapshot!==previous){
+     previous=snapshot
+     $('#count').textContent=data.people.filter(p=>p.ready).length+' / '+data.people.length+' ready'
+     $('#people').replaceChildren(...data.people.map(p=>{
+       const row=document.createElement('div')
+       const name=document.createElement('span'),state=document.createElement('span')
+       name.textContent=p.name+(p.owner?' · Host':'')
+       state.textContent=p.ready?'✓ Ready':'Waiting'
+       row.append(name,state)
+       return row
+     }))
+   }
+   for(const reaction of data.reactions){
+     if(seen.has(reaction.id))continue
+     const tag=document.createElement('span')
+     tag.textContent=reaction.emoji+' '+reaction.name
+     $('#burst').append(tag)
+     setTimeout(()=>tag.remove(),2400)
+   }
+   seen=new Set(data.reactions.map(x=>x.id))
+ }
+
  $('#file').textContent=initial.title
  if(owner){
  $('#inviteRow').hidden=false
@@ -151,7 +253,7 @@ function watch(room,initial){
  }
  function render(data){
  if(data.revision<rev)return
- latest=data;rev=data.revision
+ latest=data;rev=data.revision;updateSocial(data)
  const text=data.messages.join('\n')
  if(text!==logText){const log=$('#log');log.textContent=logText=text;log.scrollTop=log.scrollHeight}
  $('#source').textContent='Streaming from '+data.source
@@ -170,7 +272,7 @@ function watch(room,initial){
  v.onloadedmetadata=()=>{
  if(e!==epoch)return
  ready=true
- status.textContent=owner?'You control playback. Share the invite above.':'The room owner controls playback. Use the speaker icon for sound.'
+ status.textContent=owner?'You control playback. Share the invite above.':'The room owner controls playback. Unmute the player for sound.'
  follow(latest)
  }
  v.onerror=()=>{if(e===epoch){ready=false;status.textContent='Video unavailable. Check the format or ask the owner to switch back.'}}
@@ -178,13 +280,13 @@ function watch(room,initial){
  if(busy||switching||e!==epoch)return
  busy=true
  try{
- const data=await api('state',{...room,...(owner&&ready?{time:v.currentTime,paused:v.paused||v.readyState<3,revision:rev}:{})})
+ const data=await api('state',{...room,ready:isReady,...(owner&&ready?{time:v.currentTime,paused:v.paused||v.readyState<3,revision:rev}:{})})
  if(e===epoch&&!switching)render(data)
  }catch{if(e===epoch)status.textContent='Connection lost. Retrying…'}
  finally{busy=false}
  }
  if(!owner)v.muted=true
- render(initial);timer=setInterval(tick,500)
+ render(initial);tick();timer=setInterval(tick,500)
 }
 cards($('article'),[0,1,2,3,4,5])
 const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
