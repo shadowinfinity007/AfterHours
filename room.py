@@ -195,6 +195,13 @@ def handle(path,d,local):
                 time=r['time']+(0 if r['paused'] else min(age,3)),paused=r['paused'] or age>4)
 
 class Handler(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        # A cancelled fetch can disconnect during any response, including send_error.
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection=True
+
     def log_message(self,*args):pass
     def end_headers(self):
         self.send_header('Cache-Control','no-store')
@@ -280,7 +287,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length=int(self.headers.get('Content-Length',0))
             if opts.share or not 0<length<(98304 if self.path=='/relay' else 65536 if self.path=='/call' else 4096) or self.headers.get('Content-Type')!='application/json':raise ValueError
-            d=json.loads(self.rfile.read(length))
+            raw=self.rfile.read(length)
+            if len(raw)!=length:
+                # The client closed the request before the JSON body arrived.
+                self.close_connection=True
+                return
+            d=json.loads(raw)
             if not isinstance(d,dict):raise ValueError
             if self.path in ('/catalog','/solo'):
                 if not self.local() or d.get('admin')!=admin:
