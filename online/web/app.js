@@ -13,7 +13,37 @@ function clean(){
 modal.onclose=clean
 function show(title,html){
  clean();$('#heading').textContent=title;panel.innerHTML=html
+ filePickers(panel)
  if(!modal.open) modal.showModal()
+}
+// Keep native inputs for accessibility and file handling, but present a custom surface.
+function filePickers(root){
+ for(const input of root.querySelectorAll('input[type=file]')){
+   if(input.parentElement.classList.contains('filePicker'))continue
+   const big=input.id==='movie'||input.id==='soloFile', wrap=document.createElement('span');wrap.className='filePicker'+(big?' dropMovie':'');
+   input.before(wrap);wrap.append(input);input.classList.add('fileNative');
+   const button=document.createElement('button');button.type='button';button.className='fileBrowse';
+   button.innerHTML='<i data-lucide="'+(big?'film':'folder-open')+'"></i><span></span>';
+   button.querySelector('span').textContent=big?'Browse movies':'Browse files';
+   const info=document.createElement('span');info.className='fileInfo';info.textContent=big?'Drop a movie here or browse your device':'No file selected';
+   wrap.append(button,info);button.onclick=e=>{e.preventDefault();input.click()};
+   input.addEventListener('change',()=>{const f=input.files[0];info.textContent=f?f.name+' · '+(f.size/1048576).toFixed(1)+' MB':'No file selected';button.querySelector('span').textContent=f?'Replace file':big?'Browse movies':'Browse files'});
+   if(big){wrap.ondragover=e=>{e.preventDefault();wrap.classList.add('dragging')};wrap.ondragleave=()=>wrap.classList.remove('dragging');wrap.ondrop=e=>{e.preventDefault();wrap.classList.remove('dragging');const f=e.dataTransfer.files[0];if(!f)return;const dt=new DataTransfer();dt.items.add(f);input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))}}
+ }
+ lucide.createIcons();
+}
+function hostPlayer(v){
+ const frame=document.createElement('div');frame.id='hostPlayer';v.before(frame);frame.append(v);v.controls=false;
+ const controls=document.createElement('div');controls.className='hostControls';controls.innerHTML='<input class="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek movie"><div class="playerActions"><button type="button" class="playToggle" aria-label="Play"><i data-lucide="play"></i></button><span class="playerTime">0:00 / 0:00</span><button type="button" class="muteToggle" aria-label="Mute"><i data-lucide="volume-2"></i></button><input class="hostVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"><button type="button" class="trackToggle" aria-label="Audio and subtitles" title="Audio and subtitles"><i data-lucide="settings"></i></button><button type="button" class="hostFull" aria-label="Fullscreen"><i data-lucide="maximize"></i></button></div>';frame.append(controls);
+ const q=x=>controls.querySelector(x), play=q('.playToggle'), mute=q('.muteToggle'), seek=q('.seek'), vol=q('.hostVolume');
+ const icon=(b,n,label)=>{if(b.dataset.icon===n)return;b.dataset.icon=n;b.innerHTML='<i data-lucide="'+n+'"></i>';b.setAttribute('aria-label',label);lucide.createIcons()};
+ const fmt=t=>Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
+ function update(){icon(play,v.paused?'play':'pause',v.paused?'Play':'Pause');icon(mute,v.muted?'volume-x':'volume-2',v.muted?'Unmute':'Mute');seek.disabled=!Number.isFinite(v.duration);seek.max=Number.isFinite(v.duration)?v.duration:1;seek.value=v.currentTime||0;vol.value=v.muted?0:v.volume;q('.playerTime').textContent=fmt(v.currentTime)+' / '+fmt(v.duration)}
+ for(const e of ['play','pause','timeupdate','durationchange','volumechange','loadedmetadata','emptied'])v.addEventListener(e,update);
+ play.onclick=()=>v.paused?v.play().catch(()=>{}):v.pause();v.onclick=play.onclick;seek.oninput=()=>{if(Number.isFinite(v.duration))v.currentTime=Number(seek.value)};mute.onclick=()=>v.muted=!v.muted;vol.oninput=()=>{v.volume=Number(vol.value);v.muted=false};
+ q('.trackToggle').onclick=()=>{const settings=$('#hostMedia');if(document.fullscreenElement===frame)document.exitFullscreen().catch(()=>{});settings.open=!settings.open};
+ q('.hostFull').onclick=async()=>{try{if(document.fullscreenElement===frame)await document.exitFullscreen();else await frame.requestFullscreen()}catch{frame.classList.toggle('hostWide')}};
+ update();return frame;
 }
 function action(el,fn){
  el.onclick=fn
@@ -193,6 +223,7 @@ function watch(ws,room,file,audio){
    '<form><input required maxlength="300" aria-label="Chat message" placeholder="Message the room" autocomplete="off"><button>Send</button></form>'+
    '<p id="note"></p>')
  const v=$('video'),status=$('#status'),retry=$('#retry'),log=$('#log'),playback=$('#playback')
+ let nextMovie=null, subtitleUrl=null, externalUrl=null, externalAudio=null
  const peers=new Map(),waiting=new Set()
  let shared=null,active=true,chain=Promise.resolve(),paused=room.paused
  const send=m=>{
@@ -205,13 +236,18 @@ function watch(ws,room,file,audio){
  const pane=document.createElement('div'), conversation=document.createElement('div')
  pane.id='moviePane'; conversation.id='discussion'
  panel.prepend(pane);panel.append(conversation)
- const primary=$('#screen')||v, viewers=$('#viewerList'),bar=$('#inviteBar')
+ const primary=owner?hostPlayer(v):$('#screen'), viewers=$('#viewerList'),bar=$('#inviteBar')
  viewers.open=false
  const summary=viewers.querySelector('summary')
  summary.replaceChildren($('#count'),$('#readyCount'))
  const header=document.createElement('div');header.id='roomHeader'
  header.append(viewers,bar)
  pane.append(header,primary,$('.meta'),status)
+ if(owner){
+   const settings=document.createElement('details');settings.id='hostMedia';
+   settings.innerHTML='<summary><i data-lucide="settings-2"></i> Movie settings <i data-lucide="chevron-down"></i></summary><div><label>Change movie <input id="replaceMovie" type="file" accept="video/*"></label></div><div><label>Audio track <select id="audioTrack"><option>Default</option></select></label><label>Subtitles <select id="subtitleTrack"><option value="off">Off</option></select></label></div><div><label>Load SRT / VTT <input id="subtitleFile" type="file" accept=".srt,.vtt"></label><label>Add audio file <input id="externalFile" type="file" accept="audio/*"></label><button id="removeAudio" type="button">Original audio</button></div><p id="mediaNote">External tracks are local to the host; server-stream guests receive the original movie file.</p>';
+   pane.append(settings);filePickers(settings)
+ }
  const toolbar=$('.meta')
  toolbar.append($('#readyToggle'),$('#cinemaToggle'))
  const chatBar=$('.socialBar')
@@ -268,6 +304,7 @@ function watch(ws,room,file,audio){
  const clock=(event)=>{
    if(!active)return
    if(owner){
+     if(nextMovie)return;
      paused=v.paused||v.ended||v.readyState<3
      send({kind:'paused',value:paused,time:v.currentTime,rate:v.playbackRate,seek:event?.type==='seeked'})
    }
@@ -296,6 +333,7 @@ function watch(ws,room,file,audio){
    ws.onclose=ws.onmessage=null
    ws.close()
    shared?.stop()
+   externalAudio?.pause();if(externalUrl)URL.revokeObjectURL(externalUrl);if(subtitleUrl)URL.revokeObjectURL(subtitleUrl)
    audio?.close().catch(()=>{})
    v.pause();v.srcObject=null
  }
@@ -387,6 +425,23 @@ function watch(ws,room,file,audio){
         Number.isSafeInteger(length)&&length>0&&length<=262144&&offset+length<=file.size){
        ws.send(new Blob([tag,file.slice(offset,offset+length)]))
      }
+   }
+   else if(m.kind==='movie_error'){nextMovie=null;$('#replaceMovie').disabled=false;status.textContent=m.text}
+   else if(m.kind==='movie_changed'){
+     paused=true;position=0;rate=1;receivedAt=performance.now();v.pause();
+     for(const id of peers.keys())drop(id);waiting.clear();shared?.stop();shared=null;
+     if(owner){
+       if(!nextMovie)return;
+       file=nextMovie;nextMovie=null;$('#replaceMovie').disabled=false;
+       clearTracks();if(url)URL.revokeObjectURL(url);v.src=url=URL.createObjectURL(file);v.playbackRate=1;v.load();
+       status.textContent='New movie selected. Press play when ready.';
+     }else{
+       needsGesture=false;$('#sync').hidden=true;v.srcObject=null;
+       if(relay){room.url=m.url;v.src=m.url;v.load()}
+       else {v.removeAttribute('src');v.load()}
+       status.textContent='Host changed the movie. Waiting for playback.';
+     }
+     playback.textContent='Paused';
    }
    else if(m.kind==='chat')line(m)
    else if(m.kind==='count')count(m.n)
@@ -547,6 +602,38 @@ function watch(ws,room,file,audio){
    }
    clock()
  }
+ function clearTracks(){
+   externalAudio?.pause();externalAudio=null;if(externalUrl)URL.revokeObjectURL(externalUrl);externalUrl=null;v.muted=false;
+   v.querySelectorAll('track').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);subtitleUrl=null;
+   $('#subtitleTrack').replaceChildren(new Option('Off','off'));$('#audioTrack').replaceChildren(new Option('Default','0'));
+ }
+ $('#replaceMovie').onchange=e=>{
+   const f=e.target.files[0];e.target.value='';if(!f||nextMovie)return;
+   if(!relay&&audio){status.textContent='Movie replacement in this browser requires server streaming or native capture support.';return}
+   const mime=/\.webm$/i.test(f.name)?'video/webm':/\.(mp4|m4v)$/i.test(f.name)?'video/mp4':f.type;
+   if(relay&&(!['video/mp4','video/webm'].includes(mime)||!f.size||f.size>100*1024**3)){status.textContent='Choose an MP4 or WebM up to 100 GiB.';return}
+   nextMovie=f;v.pause();e.target.disabled=true;
+   if(!send({kind:'replace_movie',size:f.size,mime})){nextMovie=null;e.target.disabled=false}
+ }
+ function refreshTracks(){
+   const a=$('#audioTrack'),t=$('#subtitleTrack');a.replaceChildren();t.replaceChildren(new Option('Off','off'));
+   Array.from(v.audioTracks||[]).forEach((x,i)=>a.add(new Option(x.label||x.language||'Track '+(i+1),String(i),false,x.enabled)));
+   if(!a.options.length)a.add(new Option('Default (browser managed)','0'));
+   Array.from(v.textTracks||[]).forEach((x,i)=>t.add(new Option(x.label||x.language||'Subtitle '+(i+1),String(i),false,x.mode==='showing')));
+ }
+ v.addEventListener('loadedmetadata',refreshTracks);v.textTracks?.addEventListener('addtrack',refreshTracks);
+ $('#audioTrack').onchange=e=>Array.from(v.audioTracks||[]).forEach((t,i)=>t.enabled=String(i)===e.target.value);
+ $('#subtitleTrack').onchange=e=>Array.from(v.textTracks||[]).forEach((t,i)=>t.mode=String(i)===e.target.value?'showing':'disabled');
+ $('#subtitleFile').onchange=async e=>{
+   const f=e.target.files[0];if(!f||f.size>2*1024*1024)return;let text=await f.text();if(!active)return;
+   if(/\.srt$/i.test(f.name))text='WEBVTT\n\n'+text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g,'$1.$2');
+   v.querySelectorAll('track[data-external]').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);
+   const track=document.createElement('track');track.kind='subtitles';track.label=f.name;track.dataset.external='1';track.src=subtitleUrl=URL.createObjectURL(new Blob([text],{type:'text/vtt'}));v.append(track);track.track.mode='showing';refreshTracks();
+ }
+ function syncAudio(){if(!externalAudio)return;if(Math.abs(externalAudio.currentTime-v.currentTime)>.3)externalAudio.currentTime=v.currentTime;externalAudio.playbackRate=v.playbackRate;if(v.paused||v.ended||v.readyState<3)externalAudio.pause();else externalAudio.play().catch(()=>{});}
+ for(const event of ['playing','pause','seeked','ratechange','waiting','ended','timeupdate'])v.addEventListener(event,syncAudio);
+ $('#externalFile').onchange=e=>{const f=e.target.files[0];if(!f)return;externalAudio?.pause();if(externalUrl)URL.revokeObjectURL(externalUrl);externalAudio=new Audio(externalUrl=URL.createObjectURL(f));externalAudio.onloadedmetadata=syncAudio;v.muted=true;syncAudio()};
+ $('#removeAudio').onclick=()=>{externalAudio?.pause();externalAudio=null;if(externalUrl)URL.revokeObjectURL(externalUrl);externalUrl=null;v.muted=false};
  const when=$('#when')
  function jump(){
    if(!active||!Number.isFinite(v.duration))return

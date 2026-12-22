@@ -217,5 +217,41 @@ dialog.screening{--mint:#adf1ce;--line:#27282c;--bg:#101113;background:var(--bg)
  #panel .callTile video{height:104px}
 }
 @media(max-width:370px){#panel #roomHeader{padding-right:42px}}
+
+/* v0.6.1: custom file surfaces and cinema-first room. */
+#panel .filePicker{display:flex;align-items:center;gap:10px;min-width:0;padding:9px;border:1px solid #34373b;border-radius:12px;background:#191b1e;position:relative;overflow:hidden}
+#panel .fileNative{position:absolute;width:1px!important;height:1px;padding:0;opacity:0;pointer-events:none}
+#panel .filePicker:focus-within,#panel .filePicker.dragging{border-color:#adf1ce}
+#panel .fileBrowse{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#282c30;color:#eee;border:1px solid #41454a;border-radius:9px;height:38px;padding:0 12px;white-space:nowrap}
+#panel .fileBrowse:hover{background:#353b40;color:#adf1ce}
+#panel .fileBrowse svg,#panel #hostMedia svg{width:18px;height:18px;flex:none}
+#panel .fileInfo{font-size:12px;color:#aeb2b7;overflow-wrap:anywhere;min-width:0}
+#panel .dropMovie{grid-column:1/-1;flex-direction:column;justify-content:center;padding:24px 12px;border-style:dashed;gap:10px}
+#panel .dropMovie .fileBrowse{background:#e8eae9;color:#141617}
+dialog.screening{width:100vw;height:var(--usable,100dvh);margin:0;overflow:hidden}
+#panel #hostPlayer{display:flex;flex-direction:column;min-height:0;margin:0;background:#050506;position:relative}
+#panel #hostPlayer video{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:48dvh;object-fit:contain;border-radius:0}
+#panel .hostControls{display:flex;flex-direction:column;gap:4px;margin:0;padding:8px 14px;background:#0c0d0f}
+#panel .hostControls input[type=range]{accent-color:#adf1ce;padding:0;min-width:0;cursor:pointer}
+#panel .hostControls .seek{width:100%;flex:none}
+#panel .playerActions{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin:0}
+#panel .playerActions button{background:transparent;border:0;color:#eee;height:36px;padding:0 7px;flex:none}
+#panel .playerActions button:hover{color:#adf1ce;background:#23262a}
+#panel .playerActions svg{width:20px;height:20px}
+#panel .playerTime{font-size:12px;color:#bfc3c7;margin-right:auto;white-space:nowrap}
+#panel .hostVolume{width:65px;max-width:16vw;flex:none}
+#panel #hostMedia{margin:0;padding:0 14px;border-top:1px solid #27282c;flex:none;max-height:34dvh;overflow:auto;background:#151719}
+#panel #hostMedia summary{display:flex;align-items:center;gap:8px;margin:0;padding:12px 0;font-size:13px;list-style:none;color:#d5d8dc}
+#panel #hostMedia summary svg:last-child{margin-left:auto}
+#panel #hostMedia[open] summary svg:last-child{transform:rotate(180deg)}
+#panel #hostMedia>div{display:flex;gap:10px;margin:8px 0;align-items:end}
+#panel #hostMedia label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0;font-size:12px;color:#bfc3c7}
+#panel #hostMedia select{padding:8px;font-size:13px;width:100%}
+#panel #hostMedia p{font-size:11px;line-height:1.4;color:#aeb2b7;margin:8px 0}
+#panel #hostPlayer:fullscreen,#panel #hostPlayer.hostWide{display:flex;background:#000;width:100%;height:100%;max-height:none}
+#panel #hostPlayer.hostWide{position:fixed;inset:0;z-index:30}
+#panel #hostPlayer:fullscreen video,#panel #hostPlayer.hostWide video{flex:1;height:0;min-height:0;max-height:none;aspect-ratio:auto}
+@media(min-width:930px),(orientation:landscape) and (min-width:540px){#panel #hostPlayer{flex:1;min-height:0}#panel #hostPlayer video{flex:1;height:0;min-height:0;max-height:none;aspect-ratio:auto}}
+@media(max-width:540px){#panel #hostMedia>div{flex-wrap:wrap}#panel #hostMedia label{flex-basis:100%}#panel .hostControls{padding:5px 8px}#panel .playerActions{gap:3px}#panel .playerActions button{padding:0 5px}#panel #hostPlayer video{max-height:35dvh}#panel #hostMedia{max-height:26dvh}}
 </style>
 <script src="/calls.js"></script><script src="/app.js"></script></html>

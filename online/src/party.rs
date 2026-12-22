@@ -184,6 +184,27 @@ impl Party {
                 self.history.push_back(item.clone());
                 self.all(item)
             }
+            "replace_movie" if owner => {
+                if self.relay.is_some() {
+                    let Ok(new_relay) = relay::Relay::new(v) else {
+                        self.send(id, json!({"kind":"movie_error","text":"Choose an MP4 or WebM up to 100 GiB."}));
+                        return;
+                    };
+                    self.relay = Some(new_relay);
+                }
+                self.paused = true;
+                self.time = 0.0;
+                self.rate = 1.0;
+                let guests: Vec<String> = self.people.keys().filter(|k| *k != &self.host).cloned().collect();
+                self.send(id, json!({"kind":"movie_changed"}));
+                for guest in guests {
+                    let url = self.relay.as_mut().map(|r| r.grant(&guest));
+                    self.send(&guest, json!({"kind":"movie_changed","url":url}));
+                    if self.relay.is_none() {
+                        self.send(id, json!({"kind":"guest","id":guest}));
+                    }
+                }
+            }
             "paused" if owner => {
                 if let Some(p) = v["value"].as_bool() {
                     self.paused = p;
