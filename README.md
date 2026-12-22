@@ -4,7 +4,7 @@ Self-hosted watch parties with synchronized playback, chat, and voluntary video 
 
 ## Quick start
 
-Python 3.8+ with no extra packages. Run `python3 room.py` from this folder and open the private owner link on the host. For a first test choose **Watch together → Room-test.webm → Create room**. Open the guest link in a second tab.
+Python 3.8+ with no extra packages. Run 'python3 room.py' from this folder and open the private owner link on the host. For a first test choose **Watch together → Room-test.webm → Create room**. Open the guest link in a second tab.
 
 Keep the server private. Never commit personal movies, login details or invitation links. The bundled demo is silent.
 
