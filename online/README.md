@@ -1,6 +1,12 @@
-# AfterHours 0.5 beta | Movies, chat and calls
+# AfterHours 0.5.1 beta | Movies, chat and calls
 
 This is a separate Rust server and a copy of the AfterHours interface. Extract the ZIP into your existing AfterHours checkout. It adds only the online directory. It leaves the earlier index.html, backend and room.py alone.
+
+## Phone layout
+
+Tap the viewer count for the roster. Invite copies the link. Tap a caller name for audio level and connection status. Rotate a phone to put the movie beside chat. Camera tiles preserve the full frame. Close Cinema using Show chat.
+
+On Windows x64 run `./online/bin/afterhours-online.exe` from the extracted folder or build the source below. Local preview links work only on the same computer. Rebuild the hosted app to use the changes on your phone. Keep bin out of Git.
 
 ## Host-only playback
 
@@ -32,9 +38,9 @@ On the laptop the default port is 8787. The address 127.0.0.1 works only on this
 
 ## Watching together and calls
 
-- Viewers can toggle **I’m ready**. The ready count is informational. Only the host starts and controls the movie.
+- Viewers can toggle **Ready**. The ready count is informational. Only the host starts and controls the movie.
 - Send any of five reactions. The reaction appears briefly for everybody. Cinema mode hides chat and the viewer list only in your own tab.
-- **Join call** joins a listen-only call without requesting camera or microphone access. Select **Mic on** or **Camera on** to give the browser permission separately. Switch either off to stop that capture track. Leave call or close the room to stop all call tracks.
+- **Join call** joins a listen-only call without requesting camera or microphone access. Select **Mic on** or **Cam on** to give the browser permission separately. Switch either off to stop that capture track. Leave call or close the room to stop all call tracks.
 - There are four call seats (including the host, if they join), independent of the five movie seats. Calls use their own WebRTC peer connections, so they work with either movie streaming mode. Call audio is separate from movie audio; adjust each caller’s volume independently. Use headphones. Click Hear audio if autoplay blocks the audio.
 - A call requires HTTPS or localhost. Direct WebRTC may fail between restrictive networks. Configure a quota-limited TURN relay for calls and WebRTC movies; the HTTP movie relay does not relay voice or camera media. No call recording is built in. Keep invitations private. Peer connections may reveal IP addresses.
 - The current implementation keeps a mesh of peer connections, so each participant uploads to every other caller. Camera resolution targets 320 × 240 at 12 fps. A slow upload can affect both movie playback and calls.
@@ -76,10 +82,10 @@ The optional direct argument selects WebRTC movie streaming. Test the social and
 py tests/social_browser.py ..\Movies\Room-test.webm
 ```
 
-Validation for 0.5.0-beta.1: six Rust unit tests passed. Local Chromium tests passed server-stream playback, chat, host-only seeking, ready states, reactions, cinema mode, three-person WebRTC calls with synthetic camera and microphone tracks, and device cleanup on call exit and room close. Direct WebRTC *movie* streaming did not establish a media connection in the headless test environment on either the input 0.4.3 build or this 0.5 release. Use Server stream for the first movie-plus-call test. Real calls across different networks, physical phones, Windows execution and the Docker deployment need separate verification.
+Validation for 0.5.1-beta.1: six Rust unit tests passed. Local Chromium tests passed server-stream playback, chat, host-only seeking, ready states, reactions, cinema mode, three-person WebRTC calls with synthetic camera and microphone tracks, and device cleanup on call exit and room close. Direct WebRTC *movie* streaming did not establish a media connection in the headless test environment on either the input 0.4.3 build or this 0.5 release. Use Server stream for the first movie-plus-call test. Real calls across different networks, physical phones, Windows execution and the Docker deployment need separate verification.
 
 The binary embeds web/index.html, web/app.js, web/calls.js and the Lucide icon bundle. Rebuild it after changing the UI. Source files are in src. The bin and target directories are excluded from Git.
 
 ## Connection troubleshooting (0.5)
 
-Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.0-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.
+Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.1-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.

@@ -48,6 +48,7 @@ with ExitStack() as stack:
     g=page('Friend',True)
     g.goto(invite);g.fill('#nick','Friend');g.click('#join')
     expect(h.locator('#members')).to_contain_text('Friend')
+    h.click('#viewerList summary');expect(h.locator('#members')).to_be_visible();h.click('#viewerList summary')
     g.click('#readyToggle');expect(h.locator('#readyCount')).to_have_text('1/2 ready')
     h.click('#readyToggle');expect(g.locator('#readyCount')).to_have_text('2/2 ready')
     assert h.locator('video').first.evaluate('v=>v.paused')
@@ -61,8 +62,8 @@ with ExitStack() as stack:
     expect(h.locator('#callJoin')).to_have_text('Leave call')
     expect(g.locator('#callJoin')).to_have_text('Leave call')
     h.click('#micToggle');g.click('#micToggle');h.click('#camToggle')
-    expect(h.locator('#camToggle')).to_have_text('Camera off')
-    expect(g.locator('#micToggle')).to_have_text('Mic off')
+    expect(h.locator('#camToggle')).to_have_text('Cam off')
+    expect(g.locator('#micToggle')).to_have_text('Mute')
     for p in (h,g):
         p.wait_for_function("()=>links.length===1&&links[0].connectionState==='connected'",timeout=25000)
     g.wait_for_function("""async()=>{const stats=await links[0].getStats();return [...stats.values()].some(x=>x.type==='inbound-rtp'&&x.kind==='video'&&x.framesDecoded>0)&&[...stats.values()].some(x=>x.type==='inbound-rtp'&&x.kind==='audio'&&x.bytesReceived>0)}""",timeout=20000)
@@ -79,7 +80,7 @@ with ExitStack() as stack:
     for p in (h,g,late):
         p.wait_for_function("()=>links.filter(pc=>pc.connectionState==='connected').length===2",timeout=25000)
     print('PASS three-person call mesh including guest-to-guest WebRTC',flush=True)
-    h.click('#camToggle');expect(h.locator('#camToggle')).to_have_text('Camera on')
+    h.click('#camToggle');expect(h.locator('#camToggle')).to_have_text('Cam on')
     assert h.evaluate("captures.filter(t=>t.kind==='video').every(t=>t.readyState==='ended')")
     g.click('#callJoin')
     assert g.evaluate("captures.every(t=>t.readyState==='ended')")

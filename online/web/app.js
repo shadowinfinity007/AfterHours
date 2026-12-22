@@ -7,6 +7,7 @@ function clean(){
  disconnectRoom?.();disconnectRoom=undefined
  if($('video')){const old=$('video');old.pause();old.removeAttribute('src');old.load()}
  if(url){URL.revokeObjectURL(url);url=null}
+ modal.classList.remove('screening')
  panel.classList.remove("cinema");panel.replaceChildren()
 }
 modal.onclose=clean
@@ -179,8 +180,8 @@ function watch(ws,room,file,audio){
    '<div class="meta"><span id="count"></span>'+
    (owner?'<div class="jump"><input id="when" type="text" maxlength="10" inputmode="text" placeholder="mm:ss" aria-label="Timestamp" title="Seconds, mm:ss or h:mm:ss"><button type="button" id="go">Jump</button></div>':'')+'<span id="playback"></span><button id="retry" hidden>Reconnect</button></div>'+
    '<p role="status" id="status"></p>'+
-   '<div id="socialBar" class="socialBar"><button type="button" id="readyToggle" aria-pressed="false">I’m ready</button>'+
-   '<button type="button" id="cinemaToggle" aria-pressed="false">Cinema mode</button>'+
+   '<div id="socialBar" class="socialBar"><button type="button" id="readyToggle" aria-pressed="false">Ready</button>'+
+   '<button type="button" id="cinemaToggle" aria-pressed="false">Cinema</button>'+
    '<div id="reactions" aria-label="Reactions">'+['😂','❤️','😮','👏','🔥'].map(x=>'<button type="button" aria-label="React '+x+'">'+x+'</button>').join('')+'</div></div>'+
    '<p id="reactionBurst" role="status"></p>'+
    '<details id="viewerList" open><summary>Viewers <span id="readyCount"></span></summary><ul id="members"></ul></details>'+
@@ -199,15 +200,50 @@ function watch(ws,room,file,audio){
    ws.send(JSON.stringify(m));return true
  }
  let beat=null,position=room.time||0
+ // Keep the player and chat in separate panes when the phone rotates.
+ modal.classList.add('screening')
+ const pane=document.createElement('div'), conversation=document.createElement('div')
+ pane.id='moviePane'; conversation.id='discussion'
+ panel.prepend(pane);panel.append(conversation)
+ const primary=$('#screen')||v, viewers=$('#viewerList'),bar=$('#inviteBar')
+ viewers.open=false
+ const summary=viewers.querySelector('summary')
+ summary.replaceChildren($('#count'),$('#readyCount'))
+ const header=document.createElement('div');header.id='roomHeader'
+ header.append(viewers,bar)
+ pane.append(header,primary,$('.meta'),status)
+ const toolbar=$('.meta')
+ toolbar.append($('#readyToggle'),$('#cinemaToggle'))
+ const chatBar=$('.socialBar')
+ chatBar.prepend(Object.assign(document.createElement('strong'),{textContent:'Chat'}))
+ conversation.append($('#callsPanel'),chatBar,$('#reactionBurst'),log,$('form'),$('#note'))
+ const hintText=()=>{status.hidden=['The host controls playback.','You control playback. Keep this tab open.','You control the movie. Keep this tab open.','Share your invite, then press play when everyone is ready.'].includes(status.textContent)}
+ const hints=new MutationObserver(hintText)
+ hints.observe(status,{childList:true})
+ $('#invite').hidden=true
+ $('#copy').textContent='Invite'
+ $('#copy').title='Copy invite link'
+ $('#cinemaToggle').title='Hide chat and enlarge the movie'
  const calls=createRoomCalls({send,ice:room.ice,root:$('#callsPanel')})
  const readyToggle=$('#readyToggle'), cinemaToggle=$('#cinemaToggle')
  let isReady=false,reactionTimer=null
  readyToggle.onclick=()=>send({kind:'viewer_ready',value:!isReady})
  cinemaToggle.onclick=()=>{
+   viewers.open=false
    const on=panel.classList.toggle('cinema')
-   cinemaToggle.setAttribute('aria-pressed',String(on));cinemaToggle.textContent=on?'Show chat':'Cinema mode'
+   cinemaToggle.setAttribute('aria-pressed',String(on));cinemaToggle.textContent=on?'Show chat':'Cinema'
  }
  const reactionBurst=$('#reactionBurst')
+ pane.append(reactionBurst)
+ // Resize the open room when a software keyboard shrinks the usable viewport.
+ const viewport=window.visualViewport
+ function resizeRoom(){
+   if(!viewport||viewport.scale!==1)return
+   modal.style.setProperty('--usable',viewport.height+'px')
+   modal.classList.toggle('typing',innerHeight-viewport.height>120)
+ }
+ viewport?.addEventListener('resize',resizeRoom)
+ resizeRoom()
  $('#reactions').querySelectorAll('button').forEach(button=>button.onclick=()=>send({kind:'reaction',emoji:button.textContent}))
  function renderMembers(people){
    const list=$('#members')
@@ -221,14 +257,14 @@ function watch(ws,room,file,audio){
      li.append(name,badge);list.append(li)
    }
    isReady=!!people.find(m=>m.id===room.viewer)?.ready
-   readyToggle.setAttribute('aria-pressed',String(isReady));readyToggle.textContent=isReady?'Ready ✓':'I’m ready'
+   readyToggle.setAttribute('aria-pressed',String(isReady));readyToggle.textContent=isReady?'Ready ✓':'Ready'
    $('#readyCount').textContent=ready+'/'+people.length+' ready'
    calls.updateMembers(people)
  }
  const note=$('#note')
- if(local)note.textContent='Local preview · Open the invite in another tab on this laptop.'
+ if(local)note.textContent='Local preview · This laptop only.'
  else if(!relay&&!room.ice.some(s=>Array.isArray(s.urls)))note.textContent='Direct connections only. Some networks may require a TURN relay.'
- const count=n=>$('#count').textContent=n===1?'1 in the room':n+' in the room'
+ const count=n=>$('#count').textContent=n+' in the room'
  const clock=(event)=>{
    if(!active)return
    if(owner){
@@ -239,8 +275,9 @@ function watch(ws,room,file,audio){
  }
  function line(m){
    const p=document.createElement('p'),who=document.createElement('strong'),text=document.createElement('span')
-   who.textContent=m.name+(m.host?' · host':'')
+   who.textContent=m.name+(m.host&&m.name!=='Host'?' · host':'')
    text.textContent=m.text;text.className='message'
+   if(m.host)p.className='hostMessage'
    p.append(who,text);log.append(p)
    while(log.childElementCount>50)log.firstChild.remove()
    log.scrollTop=log.scrollHeight
@@ -252,7 +289,9 @@ function watch(ws,room,file,audio){
  }
  function stop(){
    if(!active)return
-   active=false;clearInterval(beat);clearTimeout(reactionTimer);calls.stop();panel.classList.remove('cinema');releaseViewer()
+   viewport?.removeEventListener('resize',resizeRoom)
+   modal.style.removeProperty('--usable');modal.classList.remove('typing')
+   hints.disconnect();status.hidden=false;active=false;clearInterval(beat);clearTimeout(reactionTimer);calls.stop();panel.classList.remove('cinema');releaseViewer()
    for(const id of peers.keys())drop(id)
    ws.onclose=ws.onmessage=null
    ws.close()
@@ -264,7 +303,7 @@ function watch(ws,room,file,audio){
  function ended(text){
    if(!active)return
    stop();status.textContent=text;retry.hidden=true
-   $('#count').textContent='Room closed'
+   viewers.open=false;$('#members').replaceChildren();$('#readyCount').textContent='';$('#count').textContent='Room closed'
    playback.textContent=''
    $('form input').disabled=$('form button').disabled=true
    $('#inviteBar').hidden=true;readyToggle.disabled=true;$('#reactions').querySelectorAll('button').forEach(b=>b.disabled=true)
@@ -493,7 +532,7 @@ function watch(ws,room,file,audio){
  invite.value=location.origin+'/#join='+room.code
  copy.onclick=async()=>{
    try{await navigator.clipboard.writeText(invite.value);copy.textContent='Copied'}
-   catch{invite.select();copy.textContent='Select & copy'}
+   catch{invite.hidden=false;invite.focus();invite.select();copy.textContent='Select link'}
  }
  status.textContent='Share your invite, then press play when everyone is ready.'
  v.onplaying=()=>{

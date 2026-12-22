@@ -18,7 +18,8 @@ function createRoomCalls({send, ice, root}) {
     tiles.hidden = !callId;
     for (const [kind, button, label] of [['audio',mic,'Mic'],['video',camera,'Camera']]) {
       const on = !!tracks[kind];
-      button.textContent = label + (on ? ' off' : ' on');
+      button.textContent = kind==='audio' ? (on?'Mute':'Mic on') : (on?'Cam off':'Cam on');
+      button.setAttribute('aria-label',label + (on ? ' off' : ' on'));
       button.setAttribute('aria-pressed',String(on));
       button.disabled = acquiring.has(kind);
     }
@@ -87,7 +88,9 @@ function createRoomCalls({send, ice, root}) {
     const volume=document.createElement('input');volume.type='range';volume.min='0';volume.max='1';volume.step='0.05';volume.value='1';
     volume.setAttribute('aria-label','Call volume for '+member.name);
     volume.oninput=()=>{audio.volume=Number(volume.value)};
-    tile.append(video,label,state,volume,audio);tiles.append(tile);
+    const settings=document.createElement('details'), title=document.createElement('summary');
+    title.append(label);settings.append(title,state,volume);
+    tile.append(video,settings,audio);tiles.append(tile);
     const p={id,pc,tile,audio,video,label,state,chain:Promise.resolve(),candidateQueue:[],remoteSet:false};
     peers.set(id,p);
     const signal=payload=>current(p)&&send({kind:'call_signal',id:callId,to:id,payload});
@@ -120,10 +123,10 @@ function createRoomCalls({send, ice, root}) {
     for(const id of peers.keys())if(!callers.some(m=>m.call===id))drop(id);
     for(const m of callers) {
       const p=makePeer(m);
-      p.label.textContent=m.name+(m.mic?'':' · muted');
+      p.label.textContent=m.name+(m.mic?'':' · muted');p.label.title=p.label.textContent;
       p.video.hidden=!m.camera;
     }
-    status.textContent=callers.length ? 'Talk while you watch.' : 'Waiting for friends to join the call.';
+    status.textContent=callers.length ? '' : 'Waiting for friends to join the call.';
   }
   function handle(msg) {
     if(!alive)return;

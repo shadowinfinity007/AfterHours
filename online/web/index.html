@@ -108,4 +108,121 @@ html.compact #roomsSmall{display:block;max-width:560px;margin:24vh auto}
 #panel.cinema #viewerList,#panel.cinema #log,#panel.cinema form{display:none}
 @media(max-width:450px){#panel #reactions{width:100%}#panel #callTiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
+<style>
+/* Room layout. One vertical column on phones, two panes in landscape. */
+dialog.screening{--mint:#adf1ce;--line:#27282c;--bg:#101113;background:var(--bg);border:0;padding:0;max-width:none;max-height:none;width:min(100vw,1280px);height:min(var(--usable,100dvh),880px);overflow:auto;border-radius:0;isolation:isolate}
+.screening>div:first-child{position:absolute;inset:0 0 auto;z-index:2;pointer-events:none;height:54px;margin:0;padding:0 12px}
+.screening #heading{font:600 16px Arial;letter-spacing:-.5px}
+.screening #heading:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mint);vertical-align:1px;color:var(--mint);margin-right:7px}
+.screening #close{pointer-events:auto;border:0;background:none;color:#bbb;height:40px;width:36px}
+.screening #panel{display:flex;flex-direction:column;height:100%;min-height:0}
+#panel :is(#moviePane,#discussion){display:flex;flex-flow:column nowrap;margin:0;gap:0;align-items:stretch;min-width:0}
+#panel #moviePane{flex:none;position:relative}
+#panel #discussion{flex:1;position:relative;padding:0 14px max(10px,env(safe-area-inset-bottom));min-height:0}
+#panel #roomHeader{margin:0;padding:0 48px 0 124px;gap:10px;justify-content:flex-end;height:54px;flex-wrap:nowrap}
+#panel #inviteBar{margin:0}
+#panel #inviteBar #copy{height:36px;background:#26292c;color:white;border:0;padding:0 12px;border-radius:18px}
+#panel #inviteBar input:not([hidden]){position:absolute;top:52px;left:4%;width:92%;z-index:5}
+#panel #viewerList{padding:0;border:0}
+#panel #viewerList summary{list-style:none;white-space:nowrap;padding:6px 0;text-align:right;line-height:16px}
+#panel #viewerList summary::-webkit-details-marker{display:none}
+#panel #count{display:block;font-size:12px;color:#eee}
+#panel #count:after{content:' ▾'}
+#panel #readyCount{display:block;float:none;font-size:11px;color:var(--mint)}
+#panel #members{position:absolute;top:48px;right:12px;z-index:6;margin:0;background:#202226;border:1px solid #383a3e;box-shadow:0 10px 32px #0009;padding:15px;width:min(290px,90%);border-radius:14px;gap:12px}
+#panel #members span{font-size:14px}
+#panel #members li span:last-child{flex:none}
+#panel #moviePane>video,#panel #screen video{object-fit:contain;display:block;border-radius:0;max-height:none;height:min(56.25vw,31dvh);background:#000}
+#panel #screen{margin:0;border-radius:0}
+#panel #screen .viewer{background:#08090a;padding:2px 10px}
+#panel #screen:fullscreen video,#panel #screen.wide video{height:0;flex:1}
+#panel #moviePane .meta{margin:0;gap:6px;padding:7px 12px;flex-wrap:nowrap;justify-content:flex-start;border-bottom:1px solid var(--line)}
+#panel .meta #playback{font-size:12px;margin-right:auto;color:#aaa}
+#panel .meta button,#panel .callBar button,#panel .jump #when{border:1px solid #333639;background:#202225;border-radius:10px;color:#eee;font:600 13px Arial;padding:0 11px;height:39px;white-space:nowrap;justify-content:center}
+#panel .meta button[aria-pressed=true],#panel .callBar button[aria-pressed=true]{color:var(--mint);border-color:#40634f;background:#173328}
+#panel .jump #when{width:66px;font-size:16px;font-weight:400;padding:0}
+#panel .jump{order:0;width:auto}
+#panel #callsPanel{margin:0;padding:0;border:0}
+#panel .callBar,#panel #callControls{margin:0;gap:6px;flex-wrap:wrap}
+#panel .callBar{padding:8px 0}
+#panel .callBar #callJoin{color:var(--mint);background:#19372d;border:0}
+#panel .callBar:has(#callControls:not([hidden])) #callJoin{background:#391e24;color:#ffb3b3}
+#panel #callTiles{display:flex;gap:8px;overflow-x:auto;align-items:flex-start;flex-wrap:nowrap;margin:0 0 6px;scrollbar-width:thin}
+#panel #callTiles:empty{display:none}
+#panel #callTiles .callTile{flex:none;width:clamp(105px,30vw,154px);max-width:calc(50% - 4px);display:block;overflow:hidden;padding:0;border-radius:10px;background:#1c1e21}
+#panel .callTile video{display:block;object-fit:contain;width:100%;height:clamp(62px,10dvh,106px);border-radius:0;background:#070809}
+#panel .callTile summary,#panel #selfTile span{display:block;margin:0;font-size:12px;padding:7px 8px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#panel .callTile summary span{font-size:12px}
+#panel .callTile summary:before{content:'⌄ ';color:var(--mint)}
+#panel .callTile small{padding:0 7px;display:block}
+#panel .callTile input[type=range]{display:block;width:88%;margin:0 auto;height:32px}
+#panel .socialBar{border-top:1px solid var(--line);margin:0;justify-content:space-between;flex-wrap:nowrap;gap:4px}
+#panel .socialBar strong{font-size:14px;border:none;padding:0}
+#panel #reactions{width:auto;flex-wrap:nowrap;gap:0}
+#panel #reactions button{background:none;border:0;width:40px;height:42px;font-size:18px;padding:0;justify-content:center}
+#panel #reactionBurst:not(:empty){position:absolute;top:61px;right:10px;background:#22252bee;border-radius:16px;padding:5px 10px;pointer-events:none;overflow-wrap:anywhere;z-index:2}
+#panel #discussion #log{max-height:none;margin:0;min-height:50px;flex:1;overflow-y:auto;overscroll-behavior:contain}
+#panel #log:empty:before{content:'Say something about the movie…';font-size:13px;color:#96999f}
+#panel .feed .hostMessage strong{color:var(--mint)}
+#panel #discussion form{margin-top:8px;gap:6px}
+#panel #discussion form input{border-radius:24px;background:#1b1d20;border-color:#303237;padding:0 15px;height:44px;font-size:16px}
+#panel #discussion form button{border-radius:24px;background:var(--mint);color:#10231b;font-size:14px;border:0}
+#panel #discussion #note,#panel #status,#panel #callStatus{font-size:12px;margin:4px 0;line-height:1.3}
+#panel #status{padding:0 12px}
+#panel.cinema #discussion .socialBar,#panel.cinema #note{display:none}
+#panel.cinema #moviePane>video,#panel.cinema #screen:not(.wide):not(:fullscreen) video{height:50dvh}
+@media(max-width:370px){
+ #panel #moviePane .meta{padding:6px 8px;gap:4px}
+ #panel .meta button,#panel .jump button{padding:0 7px;font-size:12px}
+ #panel .jump #when{width:58px}
+ .screening #heading{font-size:14px}
+ #panel #roomHeader{padding-left:104px;gap:6px}
+ #panel #discussion{padding-inline:10px}
+}
+@media(max-width:345px){#panel .meta:has(.jump) #playback{display:none}#panel #cinemaToggle{margin-left:auto}}
+@media(max-height:685px) and (orientation:portrait){
+ #panel #moviePane>video,#panel #screen video{height:24dvh}
+ #panel #discussion #note{display:none}
+ #panel .callTile video{height:52px}
+ #panel .callBar{padding:4px 0}
+}
+@media(min-width:930px),(orientation:landscape) and (min-width:540px){
+ .screening #panel{display:grid;grid-template-columns:minmax(0,1fr) clamp(284px,32vw,385px)}
+ #panel #discussion{border-left:1px solid var(--line);padding:6px 12px 10px}
+ #panel #moviePane{min-height:0}
+ #panel #moviePane>video,#panel #screen{flex:1;min-height:0;height:0}
+ #panel #screen video{flex:1;height:0;min-height:0}
+ .screening>div:first-child{right:clamp(284px,32vw,385px)}
+ #panel #discussion #note{display:none}
+ #panel #moviePane .meta{flex-wrap:wrap}
+ #panel.cinema{grid-template-columns:1fr}
+ .screening:has(.cinema)>div:first-child{right:0}
+ #panel.cinema #discussion{position:absolute;bottom:60px;right:0;border:0;max-width:340px;background:#101113cc;border-radius:14px}
+ #panel .callTile video{height:68px}
+}
+@media(orientation:landscape) and (max-height:460px){
+ #panel #discussion{padding:0 8px 6px}
+ #panel .callBar button{padding:0 7px;height:34px}
+ #panel .callBar{padding:4px 0}
+ #panel .callTile video{height:54px}
+ #panel #reactions button{width:36px;height:36px}
+ #panel #roomHeader,.screening>div:first-child{height:44px}
+ #panel #discussion #log{min-height:36px}
+}
+#panel #discussion .message{font-size:15px}
+#panel #discussion .feed p{line-height:1.55;margin:7px 0}
+#panel #discussion .callTile summary:has(+ small){min-height:30px}
+.screening.typing{margin-top:0}
+.screening.typing #panel :is(#callsPanel,.socialBar,#note){display:none}
+.screening.typing #panel #moviePane>video,.screening.typing #panel #screen video{height:min(26vh,calc(var(--usable)*.32))}
+@media(orientation:landscape) and (max-height:460px){
+ #panel #callTiles .callTile{width:108px}
+ #panel #moviePane #reactionBurst{top:48px}
+}
+@media(min-width:930px){
+ #panel #discussion #callTiles .callTile{width:48%}
+ #panel .callTile video{height:104px}
+}
+@media(max-width:370px){#panel #roomHeader{padding-right:42px}}
+</style>
 <script src="/calls.js"></script><script src="/app.js"></script></html>
