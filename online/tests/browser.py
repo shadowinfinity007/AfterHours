@@ -9,6 +9,15 @@ clip=Path(sys.argv[1]).absolute()
 exe=Path("target/debug/afterhours-online"+(".exe" if os.name=="nt" else "")).absolute()
 errors=[];http=[]
 
+def wait_js(page, expression, timeout=9000):
+    # Poll through Playwright so the site's CSP can keep blocking eval.
+    import time
+    until=time.monotonic()+timeout/1000
+    while not page.evaluate(expression):
+        if time.monotonic()>until:
+            raise AssertionError((expression, page.locator('#status').inner_text()))
+        page.wait_for_timeout(80)
+
 def page(mobile):
     ctx=b.new_context(viewport={'width':375,'height':812} if mobile else {'width':1280,'height':900},is_mobile=mobile,has_touch=mobile)
     p=ctx.new_page()
@@ -31,11 +40,11 @@ def join(g,invite):
 
 def verify(g):
     if 'direct' not in sys.argv:
-        g.wait_for_function("()=>{const v=document.querySelector('video');return v&&v.videoWidth>0&&v.currentTime>0.3&&!v.paused}")
+        wait_js(g,"()=>{const v=document.querySelector('video');return v&&v.videoWidth>0&&v.currentTime>0.3&&!v.paused}")
         print("PASS decoding",g.locator('video').evaluate('v=>[v.currentTime,v.videoWidth,v.webkitAudioDecodedByteCount]'))
         return
     try:
-        g.wait_for_function('''()=>{const v=document.querySelector('video');return v&&v.videoWidth>0&&v.currentTime>0.3&&v.srcObject?.getAudioTracks().length}''',timeout=12000)
+        wait_js(g,'''()=>{const v=document.querySelector('video');return v&&v.videoWidth>0&&v.currentTime>0.3&&v.srcObject?.getAudioTracks().length}''',timeout=12000)
         stats=g.evaluate("""async()=>[...await links.at(-1).getStats()].map(x=>x[1]).filter(x=>x.type==='inbound-rtp').map(x=>[x.kind,x.bytesReceived,x.framesDecoded,x.totalAudioEnergy])""")
         print('Incoming media stats',stats)
         assert any(row[0]=='video' and row[2]>0 for row in stats)
@@ -69,17 +78,21 @@ with ExitStack() as stack:
     h.click('#create')
     invite=h.locator('#invite').input_value()
     assert '#host' not in invite and '#join=' in invite
+    if 'recovery' in sys.argv:
+        # The first movie request fails while room signaling remains available.
+        g.route('**/watch/*',lambda route:route.fulfill(status=503,body='offline'),times=1)
     join(g,invite)
+    assert not g.locator('#sync').count()
     print('PASS join',flush=True)
-    assert h.locator('video').evaluate('v=>v.controls')
+    assert h.locator('.playToggle').is_visible()
     assert not g.locator('video').evaluate('v=>v.controls')
     assert not g.locator('#go, #when, #invite:visible').count()
     expect(g.locator('#sound')).to_have_text('Unmute')
     if 'direct' not in sys.argv:
-        g.wait_for_function("document.querySelector('video').readyState>0")
+        wait_js(g,"document.querySelector('video').readyState>0")
         # Simulate an OS play or seek while the room is paused.
         g.locator('video').evaluate("v=>{v.currentTime=6;v.play().catch(()=>{})}")
-        g.wait_for_function("()=>{const v=document.querySelector('video');return v.paused&&v.currentTime<0.05&&!v.seeking}")
+        wait_js(g,"()=>{const v=document.querySelector('video');return v.paused&&v.currentTime<0.05&&!v.seeking}")
         g.click('#sound')
         assert not g.locator('video').evaluate('v=>v.muted')
         assert g.locator('video').evaluate('v=>v.paused')
@@ -97,32 +110,60 @@ with ExitStack() as stack:
     assert h.locator('#log b').count()==0
     chat(h,g,'hello')
     print('PASS chat before playback',flush=True)
+    if 'recovery' in sys.argv:
+        g.evaluate('''() => {
+          const v=document.querySelector('#screen video'), play=v.play.bind(v)
+          v.play=()=>v.muted?play():Promise.reject(new DOMException('blocked','NotAllowedError'))
+        }''')
     h.locator('video').evaluate('v=>v.play()')
     verify(g)
+    if 'recovery' in sys.argv:
+        assert g.locator('video').evaluate('v=>v.muted')
+        assert not g.locator('#retry').is_visible()
+        print('PASS temporary HTTP failure and muted playback fallback')
     if 'direct' not in sys.argv:
         g.locator('video').evaluate("v=>{v.pause();v.currentTime=29;v.playbackRate=2}")
-        g.wait_for_function("()=>{const v=document.querySelector('video');return !v.paused&&v.currentTime<12&&v.playbackRate===1}")
+        wait_js(g,"()=>{const v=document.querySelector('video');return !v.paused&&v.currentTime<12&&v.playbackRate===1}")
         assert h.locator('video').evaluate('v=>!v.paused && v.playbackRate===1 && v.currentTime<12')
         print('PASS guest pause, seek and rate change corrected during playback')
     h.locator('video').evaluate('v=>v.pause()')
     h.fill('#when','0:16')
     h.click('#go')
-    h.wait_for_function("()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<.05}")
+    wait_js(h,"()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<.05}")
     expect(g.locator('#playback')).to_have_text('Paused')
     if 'direct' not in sys.argv:
-        g.wait_for_function("()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<.4}")
-        g.wait_for_function("()=>{const v=document.querySelector('video');return !v.seeking && v.readyState>=2 && document.querySelector('#elapsed').textContent.startsWith('0:16')}")
+        wait_js(g,"()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<.4}")
+        wait_js(g,"()=>{const v=document.querySelector('video');return !v.seeking && v.readyState>=2 && document.querySelector('#elapsed').textContent.startsWith('0:16')}")
+        if 'recovery' in sys.argv:
+            # Reload with a temporary outage at the host's paused timestamp.
+            g.route('**/watch/*',lambda route:route.fulfill(status=503,body='offline'),times=1)
+            g.locator('video').evaluate('v=>v.load()')
+            expect(g.locator('#status')).to_contain_text('Reconnecting')
+            chat(g,h,'while recovering')
+            wait_js(g,"()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<.05&&v.readyState>=2&&!v.seeking}")
+            print('PASS movie recovery at 0:16 without losing chat')
         if 'preview' in sys.argv:
             h.evaluate("document.querySelector('#invite').value='Private invite'")
             h.screenshot(path='../host.png')
             g.screenshot(path='../viewer.png')
         g.locator('video').evaluate('v=>{v.currentTime=3}')
-        g.wait_for_function("()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<0.05&&!v.seeking}")
+        wait_js(g,"()=>{const v=document.querySelector('video');return v.paused&&Math.abs(v.currentTime-16)<0.05&&!v.seeking}")
         src=g.locator('video').evaluate('v=>v.src')
         assert g.request.get(src,headers={'Range':'bytes=97-192'}).body()==clip.read_bytes()[97:193]
         assert g.request.get(src,headers={'Range':'bytes=899999999999-'}).status==416
         print('PASS arbitrary file ranges and paused seek')
+    if 'recovery' in sys.argv:
+        # Even when muted autoplay is denied, the guest can tap the movie.
+        g.evaluate("""() => {
+          const v=document.querySelector('#screen video'), play=v.play
+          v.play=()=>{v.play=play;return Promise.reject(new DOMException('blocked','NotAllowedError'))}
+        }""")
     h.locator('video').evaluate('v=>v.play()')
+    if 'recovery' in sys.argv:
+        expect(g.locator('#status')).to_contain_text('Tap the movie')
+        g.locator('#screen').click(position={'x':80,'y':60})
+        wait_js(g,"()=>!document.querySelector('video').paused")
+        print('PASS guest tap fallback without overlay')
     expect(g.locator('#playback')).to_have_text('Live')
     chat(h,g,'after seek')
     late=page(True)
@@ -134,7 +175,7 @@ with ExitStack() as stack:
         h.fill('#when','0:07')
         h.press('#when','Enter')
         for p in (g,late):
-            p.wait_for_function("()=>{const v=document.querySelector('video');return !v.paused && v.currentTime>=6.9 && v.currentTime<13}")
+            wait_js(p,"()=>{const v=document.querySelector('video');return !v.paused && v.currentTime>=6.9 && v.currentTime<13}")
         print('PASS host timestamp jump syncs both guests while playing')
     assert g.evaluate("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1")
     print('PASS pause/resume, chat and late join')

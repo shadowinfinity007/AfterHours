@@ -205,8 +205,7 @@ function watch(ws,room,file,audio){
      '<div id="screen"><video playsinline muted disablepictureinpicture disableremoteplayback tabindex="-1" aria-label="Movie controlled by the host"></video>'+
      '<div class="viewer"><span id="elapsed"></span><button id="sound" type="button">Unmute</button>'+
      '<input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">'+
-     '<button id="expand" type="button" aria-label="Fullscreen">Full</button></div>'+
-     '<button type="button" hidden id="sync">Allow playback</button></div>')+
+     '<button id="expand" type="button" aria-label="Fullscreen">Full</button></div></div>')+
    '<div class="meta"><span id="count"></span>'+
    (owner?'<div class="jump"><input id="when" type="text" maxlength="10" inputmode="text" placeholder="mm:ss" aria-label="Timestamp" title="Seconds, mm:ss or h:mm:ss"><button type="button" id="go">Jump</button></div>':'')+'<span id="playback"></span><button id="retry" hidden>Reconnect</button></div>'+
    '<p role="status" id="status"></p>'+
@@ -436,7 +435,7 @@ function watch(ws,room,file,audio){
        clearTracks();if(url)URL.revokeObjectURL(url);v.src=url=URL.createObjectURL(file);v.playbackRate=1;v.load();
        status.textContent='New movie selected. Press play when ready.';
      }else{
-       needsGesture=false;$('#sync').hidden=true;v.srcObject=null;
+       resetRecovery();needsGesture=false;v.srcObject=null;
        if(relay){room.url=m.url;v.src=m.url;v.load()}
        else {v.removeAttribute('src');v.load()}
        status.textContent='Host changed the movie. Waiting for playback.';
@@ -454,7 +453,7 @@ function watch(ws,room,file,audio){
    else if(m.kind==='end')ended('The host ended this screening.')
    else if(m.kind==='paused'){if(!owner){const changed=paused!==m.value
      paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()
-     if(paused){needsGesture=false;$('#sync').hidden=true}
+     if(paused&&needsGesture){needsGesture=false;status.textContent='The host controls playback.'}
      clock();follow(changed||m.seek);if(!relay)$('#elapsed').textContent=stamp(m.time)}}
    else schedule(m)
  }
@@ -467,13 +466,45 @@ function watch(ws,room,file,audio){
  retry.onclick=()=>{
    retry.hidden=true
    status.textContent='Reconnecting the movie…'
-   if(relay){v.load();return}
+   if(relay){resetRecovery();reloadMovie();return}
    drop(room.host)
    send({kind:'retry'})
  }
  // Guests receive the room clock. They never send it. Presentation controls are local.
  let receivedAt=performance.now(),rate=room.rate||1,needsGesture=false,playingRequest=false
  let releaseViewer=()=>{}
+ // Retry only the guest media request. Keep the room socket, call and host clock.
+ let attempts=0,retryTimer,stallTimer,stableTimer,sourceEpoch=0
+ function resetRecovery(){
+   clearTimeout(retryTimer);clearTimeout(stallTimer);clearTimeout(stableTimer)
+   attempts=0;retry.hidden=true;sourceEpoch++;playingRequest=false
+ }
+ function reloadMovie(){
+   sourceEpoch++;playingRequest=false;needsGesture=false
+   v.load()
+   watchStall()
+ }
+ function watchStall(){
+   clearTimeout(stallTimer)
+   if(!active||paused||v.error||needsGesture||v.ended||v.readyState>=3)return
+   stallTimer=setTimeout(()=>{
+     if(active&&!paused&&!needsGesture&&!v.ended&&v.readyState<3)recoverMovie()
+   },12000)
+ }
+ function recoverMovie(){
+   if(!active||!retry.hidden)return
+   clearTimeout(stallTimer);clearTimeout(stableTimer);clearTimeout(retryTimer)
+   if(v.error?.code===3){
+     problem('Could not decode this movie. Ask the host to try an H.264/AAC MP4.')
+     return
+   }
+   if(attempts>=3){
+     problem('Movie still unavailable. Reconnect or ask the host to check the stream.')
+     return
+   }
+   status.textContent='Reconnecting the movie…'
+   retryTimer=setTimeout(reloadMovie,[500,1500,3500][attempts++])
+ }
  const stamp=seconds=>{
    const s=Math.floor(Math.max(0,seconds||0)), parts=[Math.floor(s/60)%60,s%60]
    if(s>=3600)parts.unshift(Math.floor(s/3600))
@@ -483,27 +514,36 @@ function watch(ws,room,file,audio){
    position+(paused?0:rate*Math.min(1.5,(performance.now()-receivedAt)/1000)))
  function follow(force=false){
    if(!active||owner)return
+   if(v.error)return
    if(paused&&!v.paused)v.pause()
    if(relay){
      if(v.readyState<1)return
      if(v.playbackRate!==rate)v.playbackRate=rate
      const t=target()
-     if(Math.abs(v.currentTime-t)>(paused||force===true?0.04:0.85)&&(!v.seeking||force===true))v.currentTime=t
+     // Let a pending buffer fill before chasing the next clock tick.
+     const immediate=force===true||paused
+     if((immediate||v.readyState>=3)&&(!v.seeking||force===true)&&
+        Math.abs(v.currentTime-t)>(immediate?0.04:0.85))v.currentTime=t
    }else if(!v.srcObject?.getVideoTracks().length)return
    if(paused||!v.paused||playingRequest||needsGesture||v.error||v.ended)return
    playingRequest=true
-   v.play().catch(err=>{
-     if(!active||paused||err.name==='AbortError')return
-     if(err.name==='NotAllowedError'){
-       needsGesture=true
-       $('#sync').hidden=false
-       status.textContent='Allow playback to follow the host.'
-     }else problem('Could not play this movie. Check your browser’s video support.')
-   }).finally(()=>{playingRequest=false})
+   const epoch=sourceEpoch
+   async function start(){
+     try{await v.play()}
+     catch(err){
+       if(!active||paused||epoch!==sourceEpoch||v.error||err.name==='AbortError')return
+       if(err.name==='NotAllowedError'){
+         if(!v.muted){v.muted=true;return start()}
+         needsGesture=true
+         status.textContent='Tap the movie to resume.'
+       }else problem('Could not play this movie. Check your browser’s video support.')
+     }
+   }
+   start().finally(()=>{if(epoch===sourceEpoch)playingRequest=false})
  }
  count(room.n);room.history.forEach(line)
  if(!owner){
-   const frame=$('#screen'),audioButton=$('#sound'),volume=$('#volume'),full=$('#expand'),sync=$('#sync')
+   const frame=$('#screen'),audioButton=$('#sound'),volume=$('#volume'),full=$('#expand')
    v.muted=true
    v.controls=false
    const hint=()=>{if(active&&!needsGesture&&retry.hidden)status.textContent='The host controls playback.'}
@@ -514,11 +554,10 @@ function watch(ws,room,file,audio){
    }
    function activate(){
      needsGesture=false
-     sync.hidden=true
      hint()
      follow()
    }
-   sync.onclick=activate
+   frame.onclick=e=>{if(needsGesture&&e.target===frame)activate()}
    audioButton.onclick=()=>{
      if(!v.volume){v.volume=1;v.muted=false}
      else v.muted=!v.muted
@@ -562,6 +601,7 @@ function watch(ws,room,file,audio){
      }
    }
    releaseViewer=()=>{
+     resetRecovery()
      document.removeEventListener('fullscreenchange',sizeUI)
      if(document.fullscreenElement===frame)document.exitFullscreen().catch(()=>{})
      frame.classList.remove('wide')
@@ -577,7 +617,14 @@ function watch(ws,room,file,audio){
    v.oncanplay=()=>follow()
    if(relay){
      v.onseeked=()=>{if(active)follow()}
-     v.onerror=()=>problem('Movie unavailable. Retry or check that your browser supports this file.')
+     v.onerror=recoverMovie
+     v.onwaiting=v.onstalled=v.onloadstart=watchStall
+     v.onplaying=()=>{
+       clearTimeout(stallTimer);clearTimeout(stableTimer)
+       hint()
+       stableTimer=setTimeout(()=>{if(!v.error&&v.readyState>=3)attempts=0},4000)
+     }
+     v.oncanplay=()=>{clearTimeout(stallTimer);hint();follow()}
      v.src=room.url
    }
    hint();clock();return
