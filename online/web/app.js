@@ -69,7 +69,7 @@ function library(list=false){
 function save(i){
  saved=saved.includes(i)?saved.filter(x=>x!==i):[...saved,i]
  try{localStorage.afterhours=JSON.stringify(saved)}catch{}
- $('main button:last-child svg').setAttribute('fill',saved.includes(6)?'white':'none')
+ $('main button:last-child svg').setAttribute('fill',saved.includes(features[featureIndex][5])?'white':'none')
 }
 function details(i){
  show(titles[i],'<p>These posters are a sample catalogue. Choose your own video file to watch.</p><div><button data-action="solo">Play solo</button><button data-action="room">Watch together</button><button id="save"></button></div>')
@@ -95,8 +95,8 @@ function play(){
  }
 }
 
-function rooms({file=null,invite=null}={}){
- const invited=!!(invite||entry.get('join')) && !file
+function rooms(){
+ const invited=!!entry.get('join')
  show('Watch together',
    '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
    '<div id="hostZone" hidden><label for="movie">Choose a movie from your device</label>'+
@@ -106,10 +106,9 @@ function rooms({file=null,invite=null}={}){
    '<div id="joinZone" class="bar"><input id="code" aria-label="Room invite" placeholder="Paste invite or code"><button id="join">Join</button></div>'+
    '<p id="status" role="status"></p><p id="note"></p>')
  $('#hostZone').hidden=invited
- $('#code').value=invite||entry.get('join')||''
- if(file){const dt=new DataTransfer();dt.items.add(file);$('#movie').files=dt.files;$('#movie').dispatchEvent(new Event('change',{bubbles:true}));}
+ $('#code').value=entry.get('join')||''
  const mode=$('#mode')
- if(canRelay)mode.add(new Option('Server stream','relay',true,true))
+ if(canRelay)mode.add(new Option('Server stream','relay'))
  mode.hidden=!canRelay
  mode.onchange=()=>$('#note').textContent=mode.value==='relay'?
    'The server forwards parts of the selected file to your viewers. They can save a copy. Share only with trusted friends and keep this tab open.':
@@ -245,7 +244,7 @@ function watch(ws,room,file,audio){
  pane.append(header,primary,$('.meta'),status)
  if(owner){
    const settings=document.createElement('details');settings.id='hostMedia';
-   settings.innerHTML='<summary><i data-lucide="settings-2"></i> Movie settings <i data-lucide="chevron-down"></i></summary><div><label>Change movie <input id="replaceMovie" type="file" accept="video/*"></label></div><div><label>Audio track <select id="audioTrack"><option>Default</option></select></label><label>Subtitles <select id="subtitleTrack"><option value="off">Off</option></select></label></div><div><label>Load SRT / VTT <input id="subtitleFile" type="file" accept=".srt,.vtt"></label></div><p id="mediaNote">External subtitles are local to the host; server-stream guests receive the original movie file.</p>';
+   settings.innerHTML='<summary><i data-lucide="settings-2"></i> Movie settings <i data-lucide="chevron-down"></i></summary><div><label>Change movie <input id="replaceMovie" type="file" accept="video/*"></label></div><div><label>Audio track <select id="audioTrack"><option>Default</option></select></label><label>Subtitles <select id="subtitleTrack"><option value="off">Off</option></select></label></div><div><label>Load SRT / VTT <input id="subtitleFile" type="file" accept=".srt,.vtt"></label></div><p id="mediaNote">External subtitles are local to the host; guests receive the original movie file.</p>';
    pane.append(settings);filePickers(settings)
  }
  const toolbar=$('.meta')
@@ -651,7 +650,7 @@ function watch(ws,room,file,audio){
    clock()
  }
  function clearTracks(){
-
+   
    v.querySelectorAll('track').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);subtitleUrl=null;
    $('#subtitleTrack').replaceChildren(new Option('Off','off'));$('#audioTrack').replaceChildren(new Option('Default','0'));
  }
@@ -702,18 +701,40 @@ function watch(ws,room,file,audio){
  v.src=url=URL.createObjectURL(file)
  clock()
 }
-const drop=$('#drop'), homeMovie=$('#homeMovie');
-$('#solo').onclick=play;
-$('#roomOpen').onclick=()=>rooms();
-drop.onclick=()=>homeMovie.click();
-homeMovie.onchange=()=>{const file=homeMovie.files[0];if(file)rooms({file});homeMovie.value=''};
-drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
-drop.ondragleave=()=>drop.classList.remove('over');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer.files[0];if(file)rooms({file})};
-const joinHome=()=>rooms({invite:$('#homeCode').value.trim()||null});
-$('#homeGo').onclick=joinHome;
-$('#homeCode').onkeydown=e=>{if(e.key==='Enter')joinHome()};
-lucide.createIcons();
+cards($('article'),[0,1,2,3,4,5])
+const features=[
+ ['Interstellar','2014 · 2h 49m · Sci-Fi','PG-13','A pilot searches for a new home among the stars.','hero.jpg',6],
+ ['Dune: Part Two','2024 · 2h 46m · Sci-Fi','PG-13','Paul Atreides joins the Fremen on Arrakis.','0.jpg',0],
+ ['The Dark Knight','2008 · 2h 32m · Crime','PG-13','Batman faces a new threat to Gotham.','1.jpg',1],
+ ['Fight Club','1999 · 2h 19m · Drama','R','An unlikely friendship leads to an underground club.','2.jpg',2],
+ ['The Godfather','1972 · 2h 55m · Crime','R','A family confronts a changing criminal empire.','3.jpg',3],
+ ['Oppenheimer','2023 · 3h · Drama','R','A physicist faces the consequences of a historic discovery.','4.jpg',4],
+ ['The Fellowship of the Ring','2001 · 2h 58m · Fantasy','PG-13','A fellowship sets out to destroy a powerful ring.','5.jpg',5],
+ ['Interstellar','2014 · 2h 49m · Sci-Fi','PG-13','A journey beyond Earth tests the bonds of family.','6.jpg',6]
+];
+let featureIndex=0;
+const hero=$('section');
+for(const f of features){const image=new Image();image.src=f[4]}
+function rotateFeature(){
+ if(modal.open||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ featureIndex=(featureIndex+1)%features.length;
+ const f=features[featureIndex];hero.style.setProperty('--art',`url("${f[4]}")`);
+ $('main h1').textContent=f[0].toUpperCase();$('main span').textContent=f[1];$('main mark').textContent=f[2];$('main p').textContent=f[3];
+ $('main button:last-child').setAttribute('aria-label','Save '+f[0]);$('main button:last-child svg')?.setAttribute('fill',saved.includes(f[5])?'white':'none');
+ hero.animate([{opacity:.35},{opacity:1}],{duration:900,easing:'ease-out'});
+}
+setInterval(rotateFeature,5000);
+const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
+document.querySelectorAll('header strong,header span').forEach((el,i)=>action(el,nav[i]))
+Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}).forEach(([icon,name],i)=>{
+ const el=document.createElement('div');el.innerHTML='<i data-lucide="'+icon+'"></i>'+name
+ action(el,nav[i]);$('footer').append(el)
+})
+action($('#search'),()=>library());action($('body>div span'),()=>library());action($('header button'),rooms)
+action($('main button'),rooms);action($('main button:nth-child(2)'),()=>play())
+action($('main button:last-child'),()=>{save(features[featureIndex][5]);library(true)})
+lucide.createIcons()
+if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
 
 $('#close').onclick=()=>modal.close()
 panel.addEventListener('click',ev=>{

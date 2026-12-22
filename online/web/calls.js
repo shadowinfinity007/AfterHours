@@ -10,6 +10,7 @@ function createRoomCalls({send, ice, root}) {
   let localVideo=null;
   let alive = true, callId = null, pending = false, generation = 0, roster = [];
   let timer = null;
+  const earlySignals = [];
   const acquiring = new Set();
   function refresh() {
     join.disabled = pending;
@@ -45,6 +46,7 @@ function createRoomCalls({send, ice, root}) {
   function leave(notify=true) {
     if(notify && callId) send({kind:'call_leave',id:callId});
     generation++;
+    earlySignals.length=0;
     clearTimeout(timer);
     callId=null;pending=false;acquiring.clear();
     for(const kind of ['audio','video']) {
@@ -100,7 +102,8 @@ function createRoomCalls({send, ice, root}) {
       if(!current(p))return;
       const target=e.track.kind==='audio'?audio:video;
       target.srcObject=new MediaStream([e.track]);
-      target.play().catch(()=>{if(current(p)&&target===audio)hear.hidden=false});
+      const play=()=>target.play().catch(()=>{if(current(p)&&target===audio)hear.hidden=false});
+      e.track.addEventListener('unmute',play);play();
     };
     pc.onconnectionstatechange=()=>{
       if(!current(p))return;
@@ -125,8 +128,10 @@ function createRoomCalls({send, ice, root}) {
       const p=makePeer(m);
       p.label.textContent=m.name+(m.mic?'':' · muted');p.label.title=p.label.textContent;
       p.video.hidden=!m.camera;
+      if(m.camera&&p.video.srcObject)p.video.play().catch(()=>{});
     }
     status.textContent=callers.length ? '' : 'Waiting for friends to join the call.';
+    for(const msg of earlySignals.splice(0)){if(roster.some(m=>m.call===msg.from))handle(msg);else earlySignals.push(msg)}
   }
   function handle(msg) {
     if(!alive)return;
@@ -138,7 +143,7 @@ function createRoomCalls({send, ice, root}) {
     if(msg.kind==='call_error') {clearTimeout(timer);pending=false;refresh();status.textContent=msg.text;return}
     if(msg.kind!=='call_signal'||msg.to!==callId)return;
     const member=roster.find(m=>m.call===msg.from);
-    if(!member)return;
+    if(!member){if(earlySignals.length<128)earlySignals.push(msg);return;}
     const p=makePeer(member), d=msg.payload;
     enqueue(p,async()=>{
       if(d.type==='candidate') {
