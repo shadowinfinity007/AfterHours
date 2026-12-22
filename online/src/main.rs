@@ -1,0 +1,243 @@
+//! AfterHours online. Serve a fixed UI and broker connections. Movie bytes come only from consenting host browsers.
+mod party;
+
+use axum::{
+    Router,
+    extract::{Request, State, WebSocketUpgrade},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use hmac::{Hmac, Mac};
+use serde_json::{Value, json};
+use sha1::Sha1;
+use std::{
+    env,
+    net::Ipv4Addr,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    net::TcpListener,
+    sync::{Mutex, Semaphore},
+};
+
+struct App {
+    origin: String,
+    key: String,
+    rooms: Mutex<party::Rooms>,
+    limit: Arc<Semaphore>,
+    turn: Option<(Vec<String>, String)>,
+    stun: Option<String>,
+    artwork: bool,
+    relay: bool,
+}
+
+fn random_id() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("System randomness");
+    bytes.iter().map(|n| format!("{n:02x}")).collect()
+}
+
+// Short-lived TURN REST credentials for a coturn deployment. Never send the shared secret.
+fn ice(app: &App, peer: &str) -> Value {
+    let mut servers = Vec::new();
+    if let Some(stun) = &app.stun {
+        servers.push(json!({"urls":stun}));
+    }
+    if let Some((urls, secret)) = &app.turn {
+        let expires = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 6 * 3600;
+        let username = format!("{expires}:{peer}");
+        let mut mac = Hmac::<Sha1>::new_from_slice(secret.as_bytes()).expect("HMAC key");
+        mac.update(username.as_bytes());
+        let credential = STANDARD.encode(mac.finalize().into_bytes());
+        servers.push(json!({"urls":urls,"username":username,"credential":credential}));
+    }
+    json!(servers)
+}
+
+async fn socket(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    if headers.get(header::ORIGIN).and_then(|s| s.to_str().ok()) != Some(&app.origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(permit) = app.limit.clone().try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    ws.max_message_size(262176)
+        .max_frame_size(262176)
+        .on_upgrade(move |ws| async move {
+            let _slot = permit;
+            party::session(ws, app).await
+        })
+}
+
+async fn protect(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        "permissions-policy",
+        HeaderValue::from_static("microphone=(), camera=(), geolocation=()"),
+    );
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"));
+    res
+}
+
+async fn home(State(app): State<Arc<App>>) -> Html<String> {
+    let html = include_str!("../web/index.html").replace(
+        "data-relay=\"0\"",
+        if app.relay {
+            "data-relay=\"1\""
+        } else {
+            "data-relay=\"0\""
+        },
+    );
+    Html(if app.artwork {
+        html.to_owned()
+    } else {
+        html.replace("<html lang=\"en\">", "<html lang=\"en\" class=\"compact\">")
+    })
+}
+
+fn script(s: &'static str) -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        s,
+    )
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let port: u16 = env::var("PORT").unwrap_or_else(|_| "8787".into()).parse()?;
+    let public = env::var("PUBLIC_ORIGIN").ok();
+    let (addr, origin, key) = if let Some(public) = public {
+        let origin = public.trim_end_matches('/').to_owned();
+        let parsed = origin.parse::<axum::http::Uri>()?;
+        if parsed.scheme_str() != Some("https")
+            || parsed.host().is_none()
+            || parsed.path() != "/"
+            || parsed.query().is_some()
+            || origin.contains('@')
+        {
+            return Err("PUBLIC_ORIGIN must be the exact HTTPS site origin".into());
+        }
+        let key = env::var("HOST_KEY").map_err(|_| "Set HOST_KEY to a long random secret")?;
+        if key.trim().len() < 24 {
+            return Err("Use a HOST_KEY with at least 24 random characters".into());
+        }
+        let address = if env::var("BIND_ALL").as_deref() == Ok("1") {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
+        (address, origin, key)
+    } else {
+        (
+            Ipv4Addr::LOCALHOST,
+            format!("http://127.0.0.1:{port}"),
+            random_id(),
+        )
+    };
+    let local = origin.starts_with("http://");
+    let turn = match (env::var("TURN_URLS"), env::var("TURN_SECRET")) {
+        (Ok(raw), Ok(secret)) => {
+            let urls: Vec<String> = raw.split(',').map(|s| s.trim().to_string()).collect();
+            if secret.len() < 24
+                || urls
+                    .iter()
+                    .any(|s| !s.starts_with("turn:") && !s.starts_with("turns:"))
+            {
+                return Err("Check TURN_URLS and TURN_SECRET".into());
+            }
+            Some((urls, secret))
+        }
+        (Err(_), Err(_)) => None,
+        _ => return Err("Set both TURN_URLS and TURN_SECRET".into()),
+    };
+    let stun = env::var("STUN_URL")
+        .ok()
+        .or_else(|| (!local).then(|| "stun:stun.l.google.com:19302".into()));
+    if stun.as_ref().is_some_and(|s| !s.starts_with("stun:")) {
+        return Err("Invalid STUN_URL".into());
+    }
+    // Use existing artwork only on the laptop. Packaged cloud builds use the compact room.
+    let mut assets = Vec::new();
+    if local {
+        for file in [
+            "hero.jpg", "0.jpg", "1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg",
+        ] {
+            if let Ok(stat) = std::fs::symlink_metadata(file)
+                && stat.is_file()
+                && stat.len() < 10_000_000
+                && let Ok(bytes) = std::fs::read(file)
+            {
+                assets.push((file, axum::body::Bytes::from(bytes)));
+            }
+        }
+    }
+    let app = Arc::new(App {
+        origin: origin.clone(),
+        key,
+        rooms: Mutex::default(),
+        limit: Arc::new(Semaphore::new(128)),
+        turn,
+        stun,
+        artwork: assets.len() == 8,
+        relay: local || env::var("ENABLE_FILE_RELAY").as_deref() == Ok("1"),
+    });
+    let mut router = Router::new()
+        .route("/", get(home))
+        .route("/index.html", get(home))
+        .route("/health", get(|| async { "ok" }))
+        .route("/ws", get(socket))
+        .route("/watch/{key}", get(party::relay::video))
+        .route(
+            "/icons.js",
+            get(|| async { script(include_str!("../web/icons.js")) }),
+        )
+        .route(
+            "/app.js",
+            get(|| async { script(include_str!("../web/app.js")) }),
+        );
+    if app.artwork {
+        for (name, data) in assets {
+            router = router.route(
+                &format!("/{name}"),
+                get(move || async move { ([(header::CONTENT_TYPE, "image/jpeg")], data) }),
+            );
+        }
+    }
+    let listener = TcpListener::bind((addr, port)).await?;
+    if local {
+        println!(
+            "Local test only. Open on this laptop and keep this URL private:\n{origin}/#host={}",
+            app.key
+        );
+    } else {
+        println!("Ready behind an HTTPS proxy for {origin}. Use the host key in the page.");
+    }
+    if app.turn.is_none() {
+        println!("WebRTC has no TURN relay configured.")
+    }
+    println!("Ctrl+C stops all rooms.");
+    axum::serve(
+        listener,
+        router.with_state(app).layer(middleware::from_fn(protect)),
+    )
+    .await?;
+    Ok(())
+}

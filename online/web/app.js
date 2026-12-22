@@ -1,0 +1,505 @@
+const $=s=>document.querySelector(s), modal=$('dialog'), panel=$('#panel')
+const titles=['Dune: Part Two','The Dark Knight','Fight Club','The Godfather','Oppenheimer','The Fellowship of the Ring','Interstellar']
+let saved=[],url,epoch=0,disconnectRoom
+try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
+function clean(){
+ epoch++
+ disconnectRoom?.();disconnectRoom=undefined
+ if($('video')){const old=$('video');old.pause();old.removeAttribute('src');old.load()}
+ if(url){URL.revokeObjectURL(url);url=null}
+ panel.replaceChildren()
+}
+modal.onclose=clean
+function show(title,html){
+ clean();$('#heading').textContent=title;panel.innerHTML=html
+ if(!modal.open) modal.showModal()
+}
+function action(el,fn){
+ el.onclick=fn
+ if(el.tagName!='BUTTON'){
+ el.tabIndex=0;el.setAttribute('role','button')
+ el.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();fn()}}
+ }
+}
+function cards(node,ids){
+ node.replaceChildren()
+ for(const id of ids){
+ const img=new Image();img.src=id+'.jpg';img.alt=img.title=titles[id]
+ action(img,()=>details(id));node.append(img)
+ }
+ if(!ids.length)node.textContent='No films here yet.'
+}
+function library(list=false){
+ show(list?'My list':'Library','<div><input placeholder="Search films" aria-label="Search films"><button data-action="solo">Open video</button></div><article></article>')
+ const input=$('dialog input')
+ input.oninput=()=>cards($('dialog article'),(list?saved:titles.map((_,i)=>i)).filter(i=>titles[i].toLowerCase().includes(input.value.toLowerCase())))
+ input.oninput();input.focus()
+}
+function save(i){
+ saved=saved.includes(i)?saved.filter(x=>x!==i):[...saved,i]
+ try{localStorage.afterhours=JSON.stringify(saved)}catch{}
+ $('main button:last-child svg').setAttribute('fill',saved.includes(6)?'white':'none')
+}
+function details(i){
+ show(titles[i],'<p>These posters are a sample catalogue. Choose your own video file to watch.</p><div><button data-action="solo">Play solo</button><button data-action="room">Watch together</button><button id="save"></button></div>')
+ $('#save').textContent=saved.includes(i)?'Remove from list':'Save to list'
+ $('#save').onclick=()=>{save(i);details(i)}
+}
+
+// Room credentials never go into the guest link. Send them only over the same-origin socket.
+const entry=new URLSearchParams(location.hash.slice(1))
+const canRelay=$('meta[data-relay]').dataset.relay==='1'
+const local=location.hostname==='127.0.0.1'
+if(entry.has('host'))history.replaceState(null,'',location.pathname)
+function play(){
+ show('Play solo','<video controls playsinline></video><label for="soloFile">Choose a movie</label><input type="file" id="soloFile" accept="video/*"><p id="status" role="status"></p>')
+ const v=$('video')
+ v.onerror=()=>{if(v.isConnected)$('#status').textContent='This browser could not play the file. Try an MP4 with H.264 video and AAC audio.'}
+ $('#soloFile').onchange=e=>{
+   const file=e.target.files[0]
+   if(!file)return
+   if(url)URL.revokeObjectURL(url)
+   v.src=url=URL.createObjectURL(file)
+   v.play().catch(()=>{})
+ }
+}
+
+function rooms(){
+ const invited=!!entry.get('join')
+ show('Watch together',
+   '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
+   '<div id="hostZone" hidden><label for="movie">Choose a movie from your device</label>'+
+   '<input type="file" id="movie" accept="video/*">'+
+   '<input id="hostKey" type="password" autocomplete="off" aria-label="Private host key" placeholder="Private host key" hidden>'+
+   '<select aria-label="Movie connection" id="mode"><option value="direct">WebRTC</option></select>'+
+   '<button id="create">Create room</button></div>'+
+   '<div id="joinZone" class="bar"><input id="code" aria-label="Room invite" placeholder="Paste invite or code"><button id="join">Join</button></div>'+
+   '<p id="status" role="status"></p><p id="note"></p>')
+ $('#hostZone').hidden=invited
+ $('#hostKey').hidden=!!entry.get('host')||invited
+ $('#code').value=entry.get('join')||''
+ const mode=$('#mode')
+ if(canRelay)mode.add(new Option('Server stream','relay',true,true))
+ mode.hidden=!canRelay
+ mode.onchange=()=>$('#note').textContent=mode.value==='relay'?
+   'The server forwards parts of the selected file to your viewers. They can save a copy. Share only with trusted friends and keep this tab open.':
+   'Share only movies you have permission to stream. Keep this tab open. Your browser may connect directly to viewers.'
+ mode.onchange()
+ if(invited)$('#note').textContent='Only join a host you trust. Your browser may connect directly to their device.'
+ const status=$('#status'),e=epoch
+ async function enter(owner){
+   const relay=owner&&mode.value==='relay'
+   if(owner&&!relay&&!window.RTCPeerConnection){status.textContent='Open in a browser with WebRTC support.';return}
+   let code=$('#code').value.trim().split('#join=').pop().trim()
+   const key=entry.get('host')||$('#hostKey').value.trim()
+   const name=$('#nick').value.trim()||(owner?'Host':'Guest')
+   const file=owner?$('#movie').files[0]:null
+   if(owner&&!file){status.textContent='Choose your video first.';return}
+   if(owner&&!key){status.textContent='Use the host link printed by the server or enter your host key.';return}
+   if(!owner&&!/^[a-f0-9]{32}$/.test(code)){status.textContent='Paste the full guest invite.';return}
+   const buttons=[$('#join'),$('#create')]
+   const setBusy=x=>buttons.forEach(b=>b.disabled=x)
+   setBusy(true)
+   status.textContent='Connecting…'
+   // Create the audio context during the click, before Safari requires another gesture.
+   let audio=null
+   if(owner&&!relay&&!HTMLVideoElement.prototype.captureStream&&!HTMLVideoElement.prototype.mozCaptureStream){
+     try{audio=new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{})}
+     catch{setBusy(false);status.textContent='Try hosting in Chrome on a computer.';return}
+   }
+   let ws
+   try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')}
+   catch{setBusy(false);audio?.close();status.textContent='Open this page through the AfterHours server.';return}
+   const cancel=()=>{clearTimeout(timeout);ws.onmessage=ws.onclose=null;ws.close();audio?.close().catch(()=>{})}
+   const fail=text=>{
+     cancel()
+     if(e===epoch){disconnectRoom=null;status.textContent=text;setBusy(false)}
+   }
+   const timeout=setTimeout(()=>fail('Connection timed out. Try again.'),12000)
+   disconnectRoom=cancel
+   ws.onclose=()=>fail('Could not connect. Check the link and try again.')
+   const mime=/\.webm$/i.test(file?.name)?'video/webm':/\.(mp4|m4v)$/i.test(file?.name)?'video/mp4':file?.type
+   ws.onopen=()=>ws.send(JSON.stringify(owner?{kind:'create',key,name,relay,size:file.size,mime}:{kind:'join',code,name}))
+   ws.onmessage=ev=>{
+     if(e!==epoch)return
+     const data=JSON.parse(ev.data)
+     if(data.kind==='error'){fail(data.text);return}
+     if(data.kind!=='ready')return
+     clearTimeout(timeout)
+     disconnectRoom=null
+     watch(ws,data,file,audio)
+   }
+ }
+ $('#create').onclick=()=>enter(true)
+ $('#join').onclick=()=>enter(false)
+ $('#code').onkeydown=ev=>{if(ev.key==='Enter')$('#join').click()}
+}
+
+// Use the browser's media tracks when possible. The fallback captures only this player.
+function capture(v,audio){
+ if(!audio){
+   const stream=(v.captureStream||v.mozCaptureStream).call(v)
+   if(!stream.getVideoTracks().length)throw Error('No video track')
+   return {stream,stop:()=>stream.getTracks().forEach(t=>t.stop())}
+ }
+ const canvas=document.createElement('canvas')
+ const scale=Math.min(1,1280/v.videoWidth,720/v.videoHeight)
+ canvas.width=Math.round(v.videoWidth*scale);canvas.height=Math.round(v.videoHeight*scale)
+ const ctx=canvas.getContext('2d',{alpha:false})
+ const sink=audio.createMediaStreamDestination(),src=audio.createMediaElementSource(v)
+ src.connect(sink);src.connect(audio.destination)
+ const draw=()=>ctx.drawImage(v,0,0,canvas.width,canvas.height)
+ draw()
+ const stream=canvas.captureStream(24)
+ stream.addTrack(sink.stream.getAudioTracks()[0])
+ const drawTimer=setInterval(()=>{if(!v.paused&&v.readyState>=2)draw()},1000/24)
+ v.addEventListener('seeked',draw)
+ return {stream,stop:()=>{clearInterval(drawTimer);src.disconnect();stream.getTracks().forEach(t=>t.stop())}}
+}
+
+function watch(ws,room,file,audio){
+ const owner=!!file,relay=room.relay
+ show('Movie night',
+   '<div class="bar" id="inviteBar" hidden><input id="invite" aria-label="Guest invite" readonly><button id="copy">Copy invite</button></div>'+
+   (owner?'<video playsinline controls></video>':
+     '<div id="screen"><video playsinline muted disablepictureinpicture disableremoteplayback tabindex="-1" aria-label="Movie controlled by the host"></video>'+
+     '<div class="viewer"><span id="elapsed"></span><button id="sound" type="button">Unmute</button>'+
+     '<input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">'+
+     '<button id="expand" type="button" aria-label="Fullscreen">Full</button></div>'+
+     '<button type="button" hidden id="sync">Allow playback</button></div>')+
+   '<div class="meta"><span id="count"></span>'+
+   (owner?'<div class="jump"><input id="when" type="text" maxlength="10" inputmode="text" placeholder="mm:ss" aria-label="Timestamp" title="Seconds, mm:ss or h:mm:ss"><button type="button" id="go">Jump</button></div>':'')+'<span id="playback"></span><button id="retry" hidden>Reconnect</button></div>'+
+   '<p role="status" id="status"></p><div id="log" class="feed" role="log" aria-live="polite"></div>'+
+   '<form><input required maxlength="300" aria-label="Chat message" placeholder="Message the room" autocomplete="off"><button>Send</button></form>'+
+   '<p id="note"></p>')
+ const v=$('video'),status=$('#status'),retry=$('#retry'),log=$('#log'),playback=$('#playback')
+ const peers=new Map(),waiting=new Set()
+ let shared=null,active=true,chain=Promise.resolve(),paused=room.paused
+ const send=m=>{
+   if(!active||ws.readyState!==WebSocket.OPEN)return false
+   ws.send(JSON.stringify(m));return true
+ }
+ let beat=null,position=room.time||0
+ const note=$('#note')
+ if(local)note.textContent='Local preview · Open the invite in another tab on this laptop.'
+ else if(!relay&&!room.ice.some(s=>Array.isArray(s.urls)))note.textContent='Direct connections only. Some networks may require a TURN relay.'
+ const count=n=>$('#count').textContent=n===1?'1 in the room':n+' in the room'
+ const clock=(event)=>{
+   if(!active)return
+   if(owner){
+     paused=v.paused||v.ended||v.readyState<3
+     send({kind:'paused',value:paused,time:v.currentTime,rate:v.playbackRate,seek:event?.type==='seeked'})
+   }
+   playback.textContent=paused?'Paused':(owner?'Playing':'Live')
+ }
+ function line(m){
+   const p=document.createElement('p'),who=document.createElement('strong'),text=document.createElement('span')
+   who.textContent=m.name+(m.host?' · host':'')
+   text.textContent=m.text;text.className='message'
+   p.append(who,text);log.append(p)
+   while(log.childElementCount>50)log.firstChild.remove()
+   log.scrollTop=log.scrollHeight
+ }
+ function drop(id){
+   waiting.delete(id)
+   const p=peers.get(id)
+   if(p){peers.delete(id);clearTimeout(p.timeout);p.pc.close()}
+ }
+ function stop(){
+   if(!active)return
+   active=false;clearInterval(beat);releaseViewer()
+   for(const id of peers.keys())drop(id)
+   ws.onclose=ws.onmessage=null
+   ws.close()
+   shared?.stop()
+   audio?.close().catch(()=>{})
+   v.pause();v.srcObject=null
+ }
+ disconnectRoom=stop
+ function ended(text){
+   if(!active)return
+   stop();status.textContent=text;retry.hidden=true
+   $('#count').textContent='Room closed'
+   playback.textContent=''
+   $('form input').disabled=$('form button').disabled=true
+   $('#inviteBar').hidden=true
+ }
+ function problem(text){
+   if(!active)return
+   status.textContent=text
+   if(!owner)retry.hidden=false
+ }
+ function peer(id,session){
+   drop(id)
+   const pc=new RTCPeerConnection({iceServers:room.ice})
+   const s={pc,session,pending:[],ready:false}
+   peers.set(id,s)
+   const current=()=>active&&peers.get(id)===s
+   const signal=payload=>current()&&send({kind:'signal',to:id,payload:{...payload,session}})
+   s.signal=signal
+   pc.onicecandidate=e=>{if(e.candidate)signal({type:'candidate',candidate:e.candidate.toJSON()})}
+   pc.onconnectionstatechange=()=>{
+     if(!current())return
+     if(pc.connectionState==='connected'){
+       clearTimeout(s.timeout);retry.hidden=true
+       status.textContent=owner?'You control the movie. Keep this tab open.':'The host controls playback.'
+     }
+     if(pc.connectionState==='failed'||pc.connectionState==='disconnected')
+       problem(owner?'A viewer lost their video connection.':'Movie connection interrupted. You can still chat.')
+   }
+   s.timeout=setTimeout(()=>{if(current()&&pc.connectionState!=='connected')problem('Video did not connect. Retry or check the TURN relay. Chat is still open.')},18000)
+   if(owner){
+     for(const t of shared.stream.getTracks())pc.addTrack(t,shared.stream)
+   }else{
+     const incoming=new MediaStream()
+     v.srcObject=incoming
+     pc.ontrack=e=>{
+       if(!current())return
+       incoming.addTrack(e.track)
+       follow()
+     }
+   }
+   return s
+ }
+ async function offer(id){
+   if(relay)return
+   if(!shared){waiting.add(id);return}
+   const s=peer(id,crypto.randomUUID())
+   await s.pc.setLocalDescription(await s.pc.createOffer())
+   s.signal({type:'offer',sdp:s.pc.localDescription.sdp})
+ }
+ async function receive(m){
+   if(!active)return
+   if(m.kind==='guest'&&owner){await offer(m.id);return}
+   if(m.kind==='left'){drop(m.id);return}
+   if(m.kind!=='signal')return
+   const id=m.from,d=m.payload
+   let s=peers.get(id)
+   if(d.type==='offer'&&!owner&&id===room.host){
+     s=peer(id,d.session)
+   }
+   if(!s||s.session!==d.session)return
+   if(d.type==='candidate'){
+     if(!s.ready)s.pending.push(d.candidate)
+     else await s.pc.addIceCandidate(d.candidate)
+     return
+   }
+   await s.pc.setRemoteDescription({type:d.type,sdp:d.sdp})
+   s.ready=true
+   for(const c of s.pending)await s.pc.addIceCandidate(c)
+   s.pending=[]
+   if(!owner){
+     await s.pc.setLocalDescription(await s.pc.createAnswer())
+     s.signal({type:'answer',sdp:s.pc.localDescription.sdp})
+   }
+ }
+ function schedule(m){chain=chain.then(()=>receive(m)).catch(()=>problem('Could not connect the video. Try reconnecting.'))}
+ ws.onmessage=ev=>{
+   if(!active)return
+   const m=JSON.parse(ev.data)
+   if(m.kind==='read'&&owner&&relay){
+     const {tag,offset,length}=m
+     if(typeof tag==='string'&&/^[0-9a-f]{32}$/.test(tag)&&Number.isSafeInteger(offset)&&offset>=0&&
+        Number.isSafeInteger(length)&&length>0&&length<=262144&&offset+length<=file.size){
+       ws.send(new Blob([tag,file.slice(offset,offset+length)]))
+     }
+   }
+   else if(m.kind==='chat')line(m)
+   else if(m.kind==='count')count(m.n)
+   else if(m.kind==='end')ended('The host ended this screening.')
+   else if(m.kind==='paused'){if(!owner){const changed=paused!==m.value
+     paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()
+     if(paused){needsGesture=false;$('#sync').hidden=true}
+     clock();follow(changed||m.seek);if(!relay)$('#elapsed').textContent=stamp(m.time)}}
+   else schedule(m)
+ }
+ ws.onclose=()=>ended('Disconnected. Close this window and reopen the invite or create a fresh room.')
+ $('form').onsubmit=ev=>{
+   ev.preventDefault()
+   const input=$('form input')
+   if(input.value.trim()&&send({kind:'chat',text:input.value.trim()}))input.value=''
+ }
+ retry.onclick=()=>{
+   retry.hidden=true
+   status.textContent='Reconnecting the movie…'
+   if(relay){v.load();return}
+   drop(room.host)
+   send({kind:'retry'})
+ }
+ // Guests receive the room clock. They never send it. Presentation controls are local.
+ let receivedAt=performance.now(),rate=room.rate||1,needsGesture=false,playingRequest=false
+ let releaseViewer=()=>{}
+ const stamp=seconds=>{
+   const s=Math.floor(Math.max(0,seconds||0)), parts=[Math.floor(s/60)%60,s%60]
+   if(s>=3600)parts.unshift(Math.floor(s/3600))
+   return parts.map((x,i)=>i===0?String(x):String(x).padStart(2,'0')).join(':')
+ }
+ const target=()=>Math.min(Number.isFinite(v.duration)?v.duration:Infinity,
+   position+(paused?0:rate*Math.min(1.5,(performance.now()-receivedAt)/1000)))
+ function follow(force=false){
+   if(!active||owner)return
+   if(paused&&!v.paused)v.pause()
+   if(relay){
+     if(v.readyState<1)return
+     if(v.playbackRate!==rate)v.playbackRate=rate
+     const t=target()
+     if(Math.abs(v.currentTime-t)>(paused||force===true?0.04:0.85)&&(!v.seeking||force===true))v.currentTime=t
+   }else if(!v.srcObject?.getVideoTracks().length)return
+   if(paused||!v.paused||playingRequest||needsGesture||v.error||v.ended)return
+   playingRequest=true
+   v.play().catch(err=>{
+     if(!active||paused||err.name==='AbortError')return
+     if(err.name==='NotAllowedError'){
+       needsGesture=true
+       $('#sync').hidden=false
+       status.textContent='Allow playback to follow the host.'
+     }else problem('Could not play this movie. Check your browser’s video support.')
+   }).finally(()=>{playingRequest=false})
+ }
+ count(room.n);room.history.forEach(line)
+ if(!owner){
+   const frame=$('#screen'),audioButton=$('#sound'),volume=$('#volume'),full=$('#expand'),sync=$('#sync')
+   v.muted=true
+   v.controls=false
+   const hint=()=>{if(active&&!needsGesture&&retry.hidden)status.textContent='The host controls playback.'}
+   function volumeUI(){
+     const quiet=v.muted||v.volume===0
+     audioButton.textContent=quiet?'Unmute':'Mute'
+     volume.value=quiet?'0':String(v.volume)
+   }
+   function activate(){
+     needsGesture=false
+     sync.hidden=true
+     hint()
+     follow()
+   }
+   sync.onclick=activate
+   audioButton.onclick=()=>{
+     if(!v.volume){v.volume=1;v.muted=false}
+     else v.muted=!v.muted
+     volumeUI();activate()
+   }
+   volume.oninput=()=>{
+     v.volume=Number(volume.value)
+     v.muted=volume.value==='0'
+     volumeUI();activate()
+   }
+   v.onvolumechange=volumeUI
+   volumeUI()
+   // Fullscreen the wrapper, never the native movie controls.
+   function sizeUI(){
+     const wide=document.fullscreenElement===frame||frame.classList.contains('wide')
+     full.setAttribute('aria-label',wide?'Exit fullscreen':'Fullscreen')
+     full.title=full.getAttribute('aria-label')
+     full.textContent=wide?'Exit':'Full'
+   }
+   document.addEventListener('fullscreenchange',sizeUI)
+   full.onclick=async()=>{
+     if(document.fullscreenElement===frame)await document.exitFullscreen()
+     else if(frame.classList.contains('wide'))frame.classList.remove('wide')
+     else try{await frame.requestFullscreen()}catch{frame.classList.add('wide')}
+     sizeUI()
+   }
+   sizeUI()
+   const timestamp=$('#elapsed')
+   function displayTime(){
+     if(!active)return
+     const t=relay&&v.readyState>=1?v.currentTime:target()
+     timestamp.textContent=stamp(t)+(relay&&Number.isFinite(v.duration)?' / '+stamp(v.duration):'')
+   }
+   v.ontimeupdate=displayTime
+   displayTime()
+   v.oncontextmenu=frame.oncontextmenu=ev=>ev.preventDefault()
+   const mediaActions=[]
+   if(navigator.mediaSession){
+     for(const action of ['play','pause','stop','seekto','seekbackward','seekforward','previoustrack','nexttrack']){
+       try{navigator.mediaSession.setActionHandler(action,()=>follow(true));mediaActions.push(action)}catch{}
+     }
+   }
+   releaseViewer=()=>{
+     document.removeEventListener('fullscreenchange',sizeUI)
+     if(document.fullscreenElement===frame)document.exitFullscreen().catch(()=>{})
+     frame.classList.remove('wide')
+     for(const action of mediaActions)navigator.mediaSession.setActionHandler(action,null)
+     for(const button of frame.querySelectorAll('input,button'))button.disabled=true
+   }
+   // Browser or headset actions should not leave a viewer on a different frame.
+   v.onplay=()=>{if(active&&paused)follow(true)}
+   v.onpause=()=>{if(active&&!paused&&!v.ended&&!v.error)follow(true)}
+   v.onratechange=()=>{if(active&&v.playbackRate!==(relay?rate:1))v.playbackRate=relay?rate:1}
+   v.onplaying=hint
+   v.onloadedmetadata=()=>{displayTime();follow(true)}
+   v.oncanplay=()=>follow()
+   if(relay){
+     v.onseeked=()=>{if(active)follow()}
+     v.onerror=()=>problem('Movie unavailable. Retry or check that your browser supports this file.')
+     v.src=room.url
+   }
+   hint();clock();return
+ }
+ $('#inviteBar').hidden=false
+ const invite=$('#invite'),copy=$('#copy')
+ invite.value=location.origin+'/#join='+room.code
+ copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(invite.value);copy.textContent='Copied'}
+   catch{invite.select();copy.textContent='Select & copy'}
+ }
+ status.textContent='Share your invite, then press play when everyone is ready.'
+ v.onplaying=()=>{
+   if(!active)return
+   audio?.resume().catch(()=>{})
+   if(relay)status.textContent='You control playback. Keep this tab open.'
+   if(!shared&&!relay){
+     try{shared=capture(v,audio)}
+     catch{v.pause();status.textContent='Could not share this file. Try desktop Chrome with a compatible MP4 or WebM.';return}
+     for(const id of waiting)schedule({kind:'guest',id})
+     waiting.clear()
+   }
+   clock()
+ }
+ const when=$('#when')
+ function jump(){
+   if(!active||!Number.isFinite(v.duration))return
+   const value=when.value.trim()
+   const seconds=value.split(':').reduce((total,part)=>total*60+Number(part),0)
+   if(!/^\d{1,6}(?::[0-5]\d){0,2}$/.test(value)||seconds>v.duration){
+     when.setCustomValidity('Enter seconds or a time like 1:05, up to '+stamp(v.duration)+'.')
+     when.reportValidity()
+     return
+   }
+   when.setCustomValidity('')
+   v.currentTime=seconds
+   when.value=''
+ }
+ when.oninput=()=>when.setCustomValidity('')
+ when.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump()}}
+ $('#go').onclick=jump
+ v.onseeked=clock;v.onwaiting=clock;v.onratechange=clock
+ beat=setInterval(()=>{if(active&&!v.paused)clock()},750)
+ v.onpause=clock;v.onended=clock
+ v.onerror=()=>{if(active)status.textContent='Cannot play this movie. Close the room and choose a compatible video.'}
+ v.src=url=URL.createObjectURL(file)
+ clock()
+}
+if(!document.documentElement.classList.contains('compact'))cards($('article'),[0,1,2,3,4,5])
+const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
+document.querySelectorAll('header strong,header span').forEach((el,i)=>action(el,nav[i]))
+Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}).forEach(([icon,name],i)=>{
+ const el=document.createElement('div');el.innerHTML='<i data-lucide="'+icon+'"></i>'+name
+ action(el,nav[i]);$('footer').append(el)
+})
+action($('#search'),()=>library());action($('body>div span'),()=>library());action($('header button'),rooms)
+action($('main button'),rooms);action($('main button:nth-child(2)'),()=>play())
+action($('main button:last-child'),()=>{save(6);library(true)})
+lucide.createIcons()
+if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
+
+$('#close').onclick=()=>modal.close()
+$('#openRoom').onclick=rooms
+$('#solo').onclick=play
+panel.addEventListener('click',ev=>{
+ const a=ev.target.closest('button')?.dataset.action
+ if(a==='solo')play()
+ if(a==='room')rooms()
+})
+if(entry.has('join')||entry.has('host'))rooms()
