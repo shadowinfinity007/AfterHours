@@ -10,7 +10,12 @@ function roomCall(room,movie,relay=false){
     <button hidden class="wide">Call fullscreen</button>
     <button hidden class="exitCall">Leave call</button>
     <button hidden class="selfView">Hide self</button>
-    <span role="status"></span><div class="mix" hidden></div>`
+    <span role="status"></span><div class="mix" hidden>
+      <label class="voiceLevel">Call volume
+        <input type="range" aria-label="Call volume" min="0" max="100" step="1" value="30">
+        <output></output>
+      </label>
+    </div>`
   picture.after(bar)
   const [join,mic,cam,hide,wide,exit]=bar.querySelectorAll('button')
   const selfView=bar.querySelector('.selfView')
@@ -40,6 +45,27 @@ function roomCall(room,movie,relay=false){
   }
   const note=bar.querySelector('span'), mix=bar.querySelector('.mix')
   const devices={audio:null,video:null}, peers=new Map()
+  // Apply the listener's master level to each voice, independently of the film.
+  const master=mix.querySelector('input'), level=mix.querySelector('output')
+  try{
+    const saved=localStorage.getItem('afterhours.voicePercent')
+    if(saved!==null&&/^([0-9]{1,2}|100)$/.test(saved))master.value=saved
+  }catch{}
+  function setVoice(p){
+    const amount=master.valueAsNumber/100*p.volume.valueAsNumber
+    if(p.gain)p.gain.gain.value=amount
+    else p.audio.volume=amount
+  }
+  function applyLevel(){
+    level.textContent=master.value+'%'
+    master.setAttribute('aria-valuetext',level.textContent)
+    for(const p of peers.values())setVoice(p)
+  }
+  master.oninput=()=>{
+    applyLevel()
+    try{localStorage.setItem('afterhours.voicePercent',master.value)}catch{}
+  }
+  applyLevel()
   let session,preview,closed=false,hidden=false,timer,version=0
   const payload=(action,id,extra)=>({action,id,code:room.code,viewer:room.viewer,...extra})
   const send=(action,id,extra)=>api('call',payload(action,id,extra))
@@ -48,7 +74,7 @@ function roomCall(room,movie,relay=false){
     join.hidden=active
     for(const button of [mic,cam,hide,exit])button.hidden=!active
     wide.hidden=!active||!picture.requestFullscreen
-    mix.hidden=!active||!peers.size
+    mix.hidden=!active
     mic.textContent=devices.audio?'Mute mic':'Turn mic on'
     cam.textContent=devices.video?'Camera off':'Camera on'
     mic.setAttribute('aria-pressed',!!devices.audio)
@@ -134,16 +160,18 @@ function roomCall(room,movie,relay=false){
     row.innerHTML='<span></span><input type="range" min="0" max="1" step=".05" value="1"><button hidden>Hear audio</button>'
     const [label,volume,unlock]=row.children
     volume.setAttribute('aria-label',info.name+' volume')
-    volume.oninput=()=>audio.volume=Number(volume.value)
     unlock.onclick=()=>audio.play().then(()=>unlock.hidden=true).catch(()=>unlock.hidden=false)
     mix.append(row)
-    const p={id:info.id,pc,tile,row,audio,senders:{},label,started:Date.now()}
+    const p={id:info.id,pc,tile,row,audio,volume,senders:{},label,started:Date.now()}
+    volume.oninput=()=>setVoice(p)
     peers.set(info.id,p)
     if(relay){
-      bridge.attach(p,volume,unlock)
+      bridge.attach(p,unlock)
+      setVoice(p)
       controls()
       return p
     }
+    setVoice(p)
     if(session.id<info.id)for(const kind of ['audio','video']){
       const tx=pc.addTransceiver(devices[kind]||kind,{direction:'sendrecv'})
       p.senders[kind]=tx.sender
@@ -310,11 +338,10 @@ function callRelay(){
     }
     source.connect(node).connect(ctx.destination)
   }
-  function attach(p,volume,unlock){
+  function attach(p,unlock){
     p.gain=ctx.createGain()
     p.gain.connect(ctx.destination)
     p.next=0
-    volume.oninput=()=>p.gain.gain.value=Number(volume.value)
     unlock.onclick=()=>ctx.resume()
     p.image=document.createElement('img')
     p.image.alt=''

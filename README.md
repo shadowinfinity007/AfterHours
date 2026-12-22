@@ -156,3 +156,7 @@ Relay mode supports four callers. It trades quality for connectivity, with mono 
 ### Guest view
 
 Open a room invitation, enter a name and press Enter or Join room. Guests start with the movie and three actions. Chat opens messages, reactions, the guest list and ready status. A dot signals new messages while chat is closed. Join voice opens call controls. Options opens personal audio and subtitles, plus camera display and volume controls during a call. The host retains the full room view. This is a display preference based on the room role. Server permissions are unchanged.
+
+### Call volume
+
+Incoming voices start at 30%. After joining voice, guests can open Options to find Call volume. Hosts see it under the player. Each browser remembers its own level when local storage is available. A friend's individual slider scales their share of that level. For example, 30% overall and 50% for one person gives that person 15% of full signal level. Setting Call volume to zero silences incoming voices only. Your mic, the movie and external soundtracks are unaffected.

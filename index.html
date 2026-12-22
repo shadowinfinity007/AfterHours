@@ -93,7 +93,10 @@ video::cue{color:white;background:rgba(0,0,0,.78)}
 .screening .callBar .joinCall,.screening .callBar button[aria-pressed=true]{background:#eee;color:#111}
 .screening .callBar .exitCall{color:#ffbcb8;background:#422628}
 .screening .callBar span{font:13px/1.4 Arial;color:#c8c8d0;overflow-wrap:anywhere}
-.screening .mix{width:100%;gap:12px}
+.screening .mix{width:100%;gap:12px;flex-wrap:wrap}
+.screening .voiceLevel{display:flex;flex:1 1 245px;min-width:0;align-items:center;gap:10px;font:600 13px Arial;color:#fff}
+.screening .voiceLevel output{min-width:4ch;font-variant-numeric:tabular-nums;text-align:right;color:#ddd}
+.screening .voiceLevel input{max-width:240px;cursor:pointer}
 .screening .mix div{flex:1 1 150px;min-width:0;gap:6px}
 .screening .mix input{width:80px;padding:0;accent-color:white}
 .screening .cameraDock{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center}
