@@ -1,0 +1,158 @@
+"""AfterHours Home. Trusted Wi-Fi only. Python 3.8+ standard library."""
+import argparse, secrets, json, re, time, threading, socket, ipaddress, mimetypes
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+root = Path(__file__).resolve().parent
+args = argparse.ArgumentParser()
+args.add_argument('--share',type=Path,help='volunteer only this video')
+args.add_argument('--ip',help='your own Wi-Fi IPv4 address')
+opts = args.parse_args()
+ip = opts.ip
+if not ip:
+    try:
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+            sock.connect(('192.0.2.1',80))
+            ip=sock.getsockname()[0]
+    except OSError:
+        ip='127.0.0.1'
+ip=str(ipaddress.IPv4Address(ip))
+port=8766 if opts.share else 8765
+base='http://'+ip+':'+str(port)
+token=lambda: secrets.token_hex(16)
+admin=token()
+lock=threading.Lock()
+streams={}
+rooms={}
+def valid(f):
+    return f.is_file() and not f.is_symlink() and f.suffix.lower() in ('.mp4','.webm','.m4v','.ogv')
+def movies():
+    return sorted(f for f in (root/'Movies').iterdir() if valid(f))
+def publish(f):
+    path='/media/'+token()+'/'+str(f.stat().st_size)
+    streams[path]=f
+    return path
+def handle(path,d,local):
+    now=time.monotonic()
+    if path in ('/movies','/create'):
+        if not local or d.get('admin')!=admin: raise ValueError
+        files=movies()
+        if path=='/movies': return [f.name for f in files]
+        f=next(f for f in files if f.name==d['movie'])
+        code=secrets.token_hex(5)
+        src=publish(f)
+        rooms[code]=dict(key=token(),original=src,src=src,source='Room owner',offer=None,
+                         messages=[],time=0,paused=True,beat=-100,revision=0,title=f.name)
+        return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code)
+    r=rooms[d['code']]
+    owner=d.get('key')==r['key']
+    name=str(d.get('name','Guest')).strip()[:24] or 'Guest'
+    if path=='/chat':
+        msg=str(d['text']).strip()[:300]
+        if msg:r['messages']=(r['messages']+[name+' · '+msg])[-50:]
+    elif path=='/offer' and not owner:
+        url=d['url'].strip()
+        m=re.fullmatch(r'http://([0-9.]+):8766/media/[0-9a-f]{32}/([0-9]+)',url)
+        if not m or m[2]!=r['original'].split('/')[-1]: raise ValueError
+        addr=ipaddress.IPv4Address(m[1])
+        if not any(addr in ipaddress.ip_network(net) for net in ('192.168.0.0/16','10.0.0.0/8','172.16.0.0/12','127.0.0.0/8')):raise ValueError
+        r['offer']=dict(name=name,url=url,id=token())
+    elif path=='/switch' and owner:
+        if d['id']=='reset':
+            r.update(src=r['original'],source='Room owner')
+        elif r['offer'] and r['offer']['id']==d['id']:
+            if d['accept']:r.update(src=r['offer']['url'],source=r['offer']['name'])
+        else: raise ValueError
+        r['offer']=None
+        r['revision']+=1
+    elif path=='/state':
+        if owner and 'time' in d and d.get('revision')==r['revision']:
+            pos=float(d['time'])
+            if 0<=pos<1e6:r.update(time=pos,paused=bool(d['paused']),beat=now)
+    else:raise ValueError
+    age=now-r['beat']
+    return dict(src=r['src'],title=r['title'],source=r['source'],revision=r['revision'],
+                offer=r['offer'] if owner else None,messages=r['messages'],
+                time=r['time']+(0 if r['paused'] else min(age,3)),paused=r['paused'] or age>4)
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def end_headers(self):
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('X-Content-Type-Options','nosniff')
+        super().end_headers()
+    def reply(self,b,mime):
+        self.send_response(200)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(b)))
+        self.end_headers()
+        if self.command!='HEAD':self.wfile.write(b)
+    def do_GET(self):
+        f=streams.get(self.path)
+        if f:
+            try:self.video(f)
+            except (BrokenPipeError,ConnectionResetError):pass
+            except FileNotFoundError:self.send_error(404)
+            return
+        path=self.path[1:] or 'index.html'
+        if opts.share or path not in ['index.html','icons.js','hero.jpg','Movies/Room-test.webm']+[str(i)+'.jpg' for i in range(7)]:
+            return self.send_error(404)
+        self.reply((root/path).read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
+    do_HEAD=do_GET
+    def video(self,f):
+        size=f.stat().st_size
+        start,end=0,size-1
+        header=self.headers.get('Range')
+        if header:
+            match=re.fullmatch(r'bytes=(\d{0,18})-(\d{0,18})',header)
+            if not match or not any(match.groups()):return self.send_error(416)
+            a,b=match.groups()
+            if a:
+                start=int(a)
+                if b:end=min(end,int(b))
+            else:start=max(0,size-int(b))
+            if start>end:
+                self.send_response(416)
+                self.send_header('Content-Range','bytes */'+str(size))
+                self.end_headers()
+                return
+        self.send_response(206 if header else 200)
+        self.send_header('Accept-Ranges','bytes')
+        if header:self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+        self.send_header('Content-Type', 'video/mp4' if f.suffix.lower()=='.m4v' else mimetypes.guess_type(f.name)[0])
+        left=end-start+1
+        self.send_header('Content-Length',str(left))
+        self.end_headers()
+        if self.command=='HEAD':return
+        with f.open('rb') as file:
+            file.seek(start)
+            while left:
+                block=file.read(min(left,131072))
+                if not block:break
+                self.wfile.write(block)
+                left-=len(block)
+    def do_POST(self):
+        try:
+            length=int(self.headers.get('Content-Length',0))
+            if opts.share or not 0<length<4096 or self.headers.get('Content-Type')!='application/json':raise ValueError
+            d=json.loads(self.rfile.read(length))
+            if not isinstance(d,dict):raise ValueError
+            with lock:body=json.dumps(handle(self.path,d,self.client_address[0]=='127.0.0.1')).encode()
+        except (ValueError,TypeError,KeyError,OverflowError,StopIteration):
+            return self.send_error(400)
+        self.reply(body,'application/json')
+
+if __name__=='__main__':
+    server=ThreadingHTTPServer(('0.0.0.0',port),Handler)
+    print('Trusted Wi-Fi only. Ctrl+C stops sharing and clears this session.')
+    if ip=='127.0.0.1':print('Local test only. For Wi-Fi add --ip followed by your own LAN IPv4 address.')
+    if opts.share:
+        if not valid(opts.share):args.error('Choose one MP4, WebM, M4V or OGV file.')
+        print('Volunteer link (keep private):',base+publish(opts.share),flush=True)
+    else:
+        print('Owner link (open on this laptop only): http://127.0.0.1:8765/#owner='+admin)
+        print('Guests on Wi-Fi:',base,flush=True)
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:server.server_close()

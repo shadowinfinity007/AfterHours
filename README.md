@@ -1,0 +1,55 @@
+# AfterHours
+
+Self-hosted watch parties with synchronized playback, chat, and voluntary video handoff on trusted networks.
+
+## Quick start
+
+Python 3.8+ with no extra packages. Run `python3 room.py` from this folder and open the private owner link on the host. For a first test choose **Watch together → Room-test.webm → Create room**. Open the guest link in a second tab.
+
+Keep the server private. Never commit personal movies, login details or invitation links. The bundled demo is silent.
+
+## Optional handoff
+A volunteer needs Python 3.8+, this project and an identical copy of the film.
+Only the volunteer needs a second copy. On the volunteer laptop, from the
+project folder run this for the included demo:
+    python3 room.py --share Movies/Room-test.webm
+For another movie replace Movies/Room-test.webm with the quoted file path.
+In the guest tab choose Volunteer to stream, paste the terminal's volunteer
+link and select Offer stream. The owner sees Accept or Decline. Check the
+sender before accepting. The server compares file size only, not content.
+A brief reload is normal. If anything goes wrong select Return stream to me.
+Stop the volunteer command with Ctrl+C after switching back.
+The owner's laptop still runs the website, chat and shared clock.
+The volunteer serves the video directly. No automatic speed detection.
+
+## Troubleshooting
+If the invite shows 127.0.0.1 or the wrong network address, use ip -4 addr
+to find the laptop's Wi-Fi address. Restart with the correct address, e.g.
+    python3 room.py --ip 192.168.1.23
+The volunteer may also add --ip followed by their own Wi-Fi address.
+Guest Wi-Fi with device isolation can block connections. Use a trusted LAN.
+Only private IPv4 networks are supported for Wi-Fi handoffs.
+Keep tabs active. A browser may need a tap to resume or unmute.
+If you only want solo playback, open index.html directly.
+
+## Privacy and limits
+These servers listen on all IPv4 interfaces on 8765 and 8766. Plain HTTP.
+Do not expose them to the internet or forward ports. Use a trusted network.
+Anyone with the room code can join. Anyone with a media link can save the
+file while the server runs. Names are unverified. Avoid sensitive messages.
+Last 50 messages per room in memory. No accounts, voice or video calling.
+No automatic metadata lookup. No paid services required.
+
+## How it works
+index.html handles display, player, search and saved titles.
+room.py serves the site and only selected videos plus the sample clip.
+A browser requests video in pieces. Every half second, the owner updates
+playback time and guests correct drift. The owner link authorizes new rooms.
+The guest invite includes a room code. Keep the owner link to yourself.
+
+## Sample artwork for private design testing
+Posters from TMDB (https://www.themoviedb.org/).
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+Interstellar background from https://hdqwalls.com/download/2560x1440/interstellar-movie-wide
+Artwork belongs to its respective owners. Replace or clear rights before public use.
+Icons from Lucide, included license in LUCIDE-LICENSE.txt.
