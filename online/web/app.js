@@ -571,7 +571,7 @@ function watch(ws,room,file,audio){
  v.src=url=URL.createObjectURL(file)
  clock()
 }
-if(!document.documentElement.classList.contains('compact'))cards($('article'),[0,1,2,3,4,5])
+cards($('article'),[0,1,2,3,4,5])
 const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
 document.querySelectorAll('header strong,header span').forEach((el,i)=>action(el,nav[i]))
 Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}).forEach(([icon,name],i)=>{
@@ -585,8 +585,6 @@ lucide.createIcons()
 if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
 
 $('#close').onclick=()=>modal.close()
-$('#openRoom').onclick=rooms
-$('#solo').onclick=play
 panel.addEventListener('click',ev=>{
  const a=ev.target.closest('button')?.dataset.action
  if(a==='solo')play()

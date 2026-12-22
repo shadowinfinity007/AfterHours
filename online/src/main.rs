@@ -30,7 +30,6 @@ struct App {
     limit: Arc<Semaphore>,
     turn: Option<(Vec<String>, String)>,
     stun: Option<String>,
-    artwork: bool,
     relay: bool,
 }
 
@@ -110,11 +109,7 @@ async fn home(State(app): State<Arc<App>>) -> Html<String> {
             "data-relay=\"0\""
         },
     );
-    Html(if app.artwork {
-        html.to_owned()
-    } else {
-        html.replace("<html lang=\"en\">", "<html lang=\"en\" class=\"compact\">")
-    })
+    Html(html)
 }
 
 fn script(s: &'static str) -> impl IntoResponse {
@@ -170,28 +165,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if stun.as_ref().is_some_and(|s| !s.starts_with("stun:")) {
         return Err("Invalid STUN_URL".into());
     }
-    // Use existing artwork only on the laptop. Packaged cloud builds use the compact room.
-    let mut assets = Vec::new();
-    if local {
-        for file in [
-            "hero.jpg", "0.jpg", "1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg",
-        ] {
-            if let Ok(stat) = std::fs::symlink_metadata(file)
-                && stat.is_file()
-                && stat.len() < 10_000_000
-                && let Ok(bytes) = std::fs::read(file)
-            {
-                assets.push((file, axum::body::Bytes::from(bytes)));
-            }
-        }
-    }
     let app = Arc::new(App {
         origin: origin.clone(),
         rooms: Mutex::default(),
         limit: Arc::new(Semaphore::new(128)),
         turn,
         stun,
-        artwork: assets.len() == 8,
         relay: local || env::var("ENABLE_FILE_RELAY").as_deref() == Ok("1"),
     });
     let mut router = Router::new()
@@ -212,13 +191,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/app.js",
             get(|| async { script(include_str!("../web/app.js")) }),
         );
-    if app.artwork {
-        for (name, data) in assets {
-            router = router.route(
-                &format!("/{name}"),
-                get(move || async move { ([(header::CONTENT_TYPE, "image/jpeg")], data) }),
-            );
-        }
+    // Only embed the eight public images. No filesystem access at request time.
+    let artwork: [(&str, &'static [u8]); 8] = [
+        ("/hero.jpg", include_bytes!("../web/art/hero.jpg")),
+        ("/0.jpg", include_bytes!("../web/art/0.jpg")),
+        ("/1.jpg", include_bytes!("../web/art/1.jpg")),
+        ("/2.jpg", include_bytes!("../web/art/2.jpg")),
+        ("/3.jpg", include_bytes!("../web/art/3.jpg")),
+        ("/4.jpg", include_bytes!("../web/art/4.jpg")),
+        ("/5.jpg", include_bytes!("../web/art/5.jpg")),
+        ("/6.jpg", include_bytes!("../web/art/6.jpg")),
+    ];
+    for (path, data) in artwork {
+        router = router.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, "image/jpeg")], data) }),
+        );
     }
     let listener = TcpListener::bind((addr, port)).await?;
     if local {

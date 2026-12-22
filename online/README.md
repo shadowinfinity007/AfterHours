@@ -1,4 +1,4 @@
-# AfterHours 0.5.1 beta | Movies, chat and calls
+# AfterHours 0.5.2 beta | Movies, chat and calls
 
 This is a separate Rust server and a copy of the AfterHours interface. Extract the ZIP into your existing AfterHours checkout. It adds only the online directory. It leaves the earlier index.html, backend and room.py alone.
 
@@ -34,7 +34,7 @@ On the laptop the default port is 8787. The address 127.0.0.1 works only on this
 - **WebRTC** is experimental. The host starts playback to begin capturing the movie. Guests receive live streams. Connection setup uses the Rust server. Streaming may go directly to viewers or through a configured TURN service. This mode can reveal your network address to peers. It does not automatically switch to server streaming. If a connection fails, create a fresh room using Server stream.
 - Both modes allow one host and up to four guests. The most recent 50 text messages stay in server memory until the host leaves. A guest can rejoin an active room with the original invite. Names are self-chosen. Treat anyone with the invitation as a potential viewer.
 - Keep the host tab visible and the screen awake. A suspended host or a lost host socket can end a room. Latency and buffering can cause drift. The server-stream player checks the host clock every 750 ms during playback and corrects large differences. Guest playback positions can briefly diverge while decoding. In the WebRTC preview, seeking a paused movie may show the new frame only when playback resumes.
-- The original local artwork appears when you launch from a checkout containing hero.jpg and 0.jpg through 6.jpg. Hosted mode uses a stripped-down room lobby without sample posters. Solo playback still works. No volunteer handoff, Jellyfin integration, alternative audio tracks or account system in this preview.
+- Both modes embed the same eight sample images from web/art. Rebuild after changing them. The original project credits TMDB for posters and HDQWalls for the Interstellar background. Confirm permission before public distribution. Solo playback still works. No volunteer handoff, Jellyfin integration, alternative audio tracks or account system in this preview.
 
 ## Watching together and calls
 
@@ -82,10 +82,10 @@ The optional direct argument selects WebRTC movie streaming. Test the social and
 py tests/social_browser.py ..\Movies\Room-test.webm
 ```
 
-Validation for 0.5.1-beta.1: six Rust unit tests passed. Local Chromium tests passed server-stream playback, chat, host-only seeking, ready states, reactions, cinema mode, three-person WebRTC calls with synthetic camera and microphone tracks, and device cleanup on call exit and room close. Direct WebRTC *movie* streaming did not establish a media connection in the headless test environment on either the input 0.4.3 build or this 0.5 release. Use Server stream for the first movie-plus-call test. Real calls across different networks, physical phones, Windows execution and the Docker deployment need separate verification.
+Validation for 0.5.2-beta.1: six Rust unit tests passed. Local Chromium tests passed server-stream playback, chat, host-only seeking, ready states, reactions, cinema mode, three-person WebRTC calls with synthetic camera and microphone tracks, and device cleanup on call exit and room close. Direct WebRTC *movie* streaming did not establish a media connection in the headless test environment on either the input 0.4.3 build or this 0.5 release. Use Server stream for the first movie-plus-call test. Real calls across different networks, physical phones, Windows execution and the Docker deployment need separate verification.
 
 The binary embeds web/index.html, web/app.js, web/calls.js and the Lucide icon bundle. Rebuild it after changing the UI. Source files are in src. The bin and target directories are excluded from Git.
 
 ## Connection troubleshooting (0.5)
 
-Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.1-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.
+Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.2-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.

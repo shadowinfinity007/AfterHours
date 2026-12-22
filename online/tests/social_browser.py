@@ -43,7 +43,7 @@ with ExitStack() as stack:
         """)
         return page
     h=page('Host')
-    h.goto(url);h.click('#openRoom');h.fill('#nick','Host');h.set_input_files('#movie',str(clip));h.click('#create')
+    h.goto(url);h.locator('main button').first.click();h.fill('#nick','Host');h.set_input_files('#movie',str(clip));h.click('#create')
     invite=h.locator('#invite').input_value()
     g=page('Friend',True)
     g.goto(invite);g.fill('#nick','Friend');g.click('#join')

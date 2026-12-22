@@ -62,7 +62,7 @@ with ExitStack() as stack:
     if 'fallback' in sys.argv:h.add_init_script("HTMLVideoElement.prototype.captureStream=undefined")
     h.goto(owner)
     if not h.locator("#nick").is_visible():
-        (h.locator("#openRoom") if h.locator("#openRoom").is_visible() else h.locator("main button").first).click()
+        h.locator("main button").first.click()
     h.fill('#nick','Sree')
     h.set_input_files('#movie',str(clip))
     if 'direct' in sys.argv:h.select_option('#mode','direct')
