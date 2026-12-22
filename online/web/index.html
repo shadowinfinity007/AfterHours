@@ -1,19 +1,39 @@
-<!doctype html><html lang="en"><meta charset=utf-8 data-relay="0"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AfterHours</title><style>
-*{box-sizing:border-box}body{background:#050505;color:white;font:16px Inter,Arial,sans-serif;margin:0;padding:0 5vw}header,div,button,footer{display:flex;align-items:center;gap:14px}header{height:90px;gap:32px;color:#ccc}b{font-size:26px;letter-spacing:-1.4px;color:white;margin-right:32px;display:flex;align-items:center;gap:9px}strong{color:white;border-bottom:2px solid;padding:10px 0}em{flex:1}button{font:600 16px Inter,Arial,sans-serif;color:white;background:#ffffff15;border:1px solid #ffffff29;border-radius:11px;padding:0 22px;height:54px;backdrop-filter:blur(18px);gap:10px}header button{height:42px;font-size:14px;padding:0 16px}svg{width:21px}aside{background:#dadada;color:#191919;border-radius:50%;padding:11px 15px;font-weight:bold}section{position:absolute;inset:0 0 auto;height:680px;z-index:-1;background:linear-gradient(#050505e6,transparent 36%,transparent 55%,#050505 98%),linear-gradient(90deg,#050505 17%,#050505e8 31%,transparent 69%),url(hero.jpg) 100% 50%/max(83%,1100px) auto no-repeat}main{padding-top:115px;height:503px}small{font-weight:600;letter-spacing:3px;font-size:12px;color:#ddd}h1{font:normal 66px Georgia,'Liberation Serif';letter-spacing:8px;margin:13px 0}span{color:#ccc;font-size:15px}mark{background:none;border:1px solid #ffffff66;color:#eee;border-radius:4px;font-size:12px;padding:2px 5px}p{color:#ddd;max-width:490px;line-height:1.6;font-size:17px;margin:21px 0 29px}button:first-child{background:white;color:black}button:last-child{padding:0 15px}h2{font-size:25px;letter-spacing:-.8px;margin:0}article{display:grid;grid-template-columns:repeat(6,1fr);gap:19px;margin:20px 0 30px}img{width:100%;border-radius:11px;aspect-ratio:2/3;object-fit:cover}footer{display:none}
-@media(max-width:850px){header{height:66px;gap:18px}header :is(strong,span,button){display:none}b{font-size:21px}aside{font-size:13px;padding:8px 11px}section{height:482px;background:linear-gradient(#050505dd,transparent 28%,#05050570 41%,#050505 77%),url(hero.jpg) 54% 0/auto 376px no-repeat}main{text-align:center;padding-top:193px;height:423px}main div{justify-content:center;gap:9px}h1{font-size:min(7.8vw,32px);letter-spacing:3px;margin:10px 0}small{font-size:10px}p{font-size:13px;margin:13px auto 19px}span{font-size:13px}button{padding:0 12px;font-size:13px;gap:6px;height:45px}button:last-child{padding:0 11px}svg{width:18px}h2{font-size:19px}article{grid-template-columns:repeat(3,1fr);gap:10px;margin-top:13px}img{border-radius:7px}footer{display:flex;position:fixed;bottom:0;left:0;right:0;background:#101010fa;border-top:1px solid #333;justify-content:space-evenly;height:71px}footer div{flex-direction:column;gap:4px;font-size:11px;color:#aaa}footer div:first-child{color:white}}
+<!doctype html><html lang="en"><meta charset=utf-8 data-relay="0"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>AfterHours</title><style>
+
+:root{--bg:#0a0908;--sur:#141210;--ink:#ede6d8;--mu:#9b9387;--am:#c8a15a;--ln:#2a2621}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+ .top, #homeJoin, dialog>div:first-child, #panel div, button{display:flex;align-items:center;gap:12px}em{flex:1}span{color:var(--mu)}svg{width:19px;height:19px;flex:none}
+button,input,select{font:inherit;color:var(--ink);border:1px solid var(--ln);border-radius:4px;background:var(--sur)}
+button{justify-content:center;height:44px;padding:0 16px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
+button:hover{border-color:var(--am)}button:disabled{opacity:.45;cursor:default}input,select{height:44px;padding:0 12px;min-width:0}
+:focus-visible{outline:2px solid var(--am);outline-offset:2px}
+.top,.home{max-width:1040px;margin:auto;padding:0 24px}.top{justify-content:space-between;height:80px}.top b{font:24px Georgia,serif}
+.home{padding-top:6vh;padding-bottom:48px}.home h1{font:400 clamp(38px,6.5vw,76px)/1.05 Georgia,serif;letter-spacing:-.02em;margin:0 0 40px}
+#drop{width:100%;height:auto;aspect-ratio:2.39;min-height:210px;flex-direction:column;justify-content:center;background:#000;border-width:1px 0;border-radius:0;font:400 clamp(21px,3vw,32px) Georgia,serif}
+#drop small{font:14px system-ui,sans-serif;color:var(--mu)}#drop svg{width:30px;height:30px;color:var(--am)}#drop.over{background:var(--sur);border-color:var(--am)}
+#homeJoin{margin-top:28px;flex-wrap:wrap}#homeCode{flex:1;max-width:380px}.fine{color:var(--mu);font-size:14px;margin-top:32px}
+dialog{background:var(--sur);color:var(--ink);border:1px solid var(--ln);border-radius:6px;width:min(94vw,560px);padding:24px;max-height:94dvh;overflow:auto}
+dialog::backdrop{background:#000d}dialog h2{font:400 26px Georgia,serif;margin:0}video{width:100%;background:#000}
+body{position:relative;isolation:isolate;min-height:100vh}
+.home #drop{max-width:600px;min-height:150px;aspect-ratio:auto;padding:28px;background:#0a0908b8;border:1px solid #c8a15a66;border-radius:6px;backdrop-filter:blur(8px)}
+.home #roomOpen{margin-top:12px;background:#141210cc}.home h1{margin-bottom:22px;text-shadow:0 2px 24px #000}
+.featured-kicker{color:var(--am);font-size:11px;letter-spacing:.24em;text-transform:uppercase;margin:0 0 8px}
+.featured-copy{max-width:540px;color:#e2d9cb;margin:0 0 26px;text-shadow:0 2px 8px #000}.featured-copy strong{color:#fff;font-weight:600}
+.film-shelf{margin-top:44px}.film-shelf h2{font:400 25px Georgia,serif;margin:0 0 4px}.film-shelf>p{color:var(--mu);font-size:13px;margin:0 0 18px}
+.film-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px}.film-card{margin:0;min-width:0}.film-card img{width:100%;aspect-ratio:2/3;object-fit:cover;border:1px solid #ffffff20;border-radius:4px;display:block}.film-card figcaption{padding-top:8px;font-size:13px;line-height:1.35}.film-card small{display:block;color:var(--mu);font-size:11px;margin-top:4px}
+@media(max-width:700px){.film-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.home #drop{width:100%}body::before{background-position:center,center,65% top}.featured-copy{font-size:14px}}
+ .cinema-backdrop{position:absolute;inset:0 0 auto;height:min(850px,100vh);overflow:hidden;z-index:-1;pointer-events:none;background:#0a0908}.cinema-backdrop img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:center 35%;opacity:0;transform:scale(1.035);transition:opacity 1.2s ease,transform 6s ease-out}.cinema-backdrop img.active{opacity:1;transform:scale(1.1)}.cinema-backdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0a0908ed 5%,#0a090899 45%,#0a090833),linear-gradient(0deg,#0a0908,transparent 65%)}.featured-copy,.featured-kicker{transition:opacity .35s ease}.cinema-toggle{font-size:12px;margin-bottom:12px}@media(prefers-reduced-motion:reduce){.cinema-backdrop img{transform:none!important;transition:none!important}}
 </style>
-<section></section><header><b><svg style="width:1.25em;height:auto" viewBox="0 0 40 40" fill="white"><path d="M26 2A19 19 0 1 0 33 34A18 18 0 0 1 26 2"/><path d="M22 11L37 20L22 29Z"/></svg>AfterHours</b><strong>Home</strong><span>Library</span><span>Rooms</span><span>My list</span><em></em><a id="search" aria-label="Search"><i data-lucide="search"></i></a><button><i data-lucide="plus"></i>Create room</button><aside title="Stark">S</aside></header>
-<main><small>TONIGHT’S PICK</small><h1>INTERSTELLAR</h1><div><span>2014　 •　 2h 49m　 •　 Sci-Fi</span><mark>PG-13</mark></div><p>With Earth running out of time, a pilot leaves his family behind to search for a new home among the stars.</p><div><button><i data-lucide="play" fill="currentColor"></i>Watch together</button><button>Play solo</button><button aria-label="Save Interstellar"><i data-lucide="bookmark"></i></button></div></main>
-<div><h2>Featured films</h2><em></em><span>View all</span><i data-lucide="arrow-right"></i></div><article></article>
-<footer></footer><script src="icons.js"></script><style>
-body{padding-bottom:82px}button,a,[role=button],article img{cursor:pointer}button:hover,article img:hover{filter:brightness(1.15);outline:1px solid #eee}article img{transition:transform .2s}article img:hover{transform:translateY(-4px)}
-dialog{background:#121212;color:white;border:1px solid #444;border-radius:20px;width:min(94vw,740px);padding:24px;overflow:auto;max-height:94dvh}dialog::backdrop{background:#000c}dialog div{flex-wrap:wrap;margin:12px 0}dialog button{height:43px}dialog article{grid-template-columns:repeat(3,1fr)}dialog p{margin:12px 0}input{min-width:0;flex:1;background:#202020;border:1px solid #555;color:white;border-radius:8px;padding:12px;font:inherit}video{width:100%;max-height:50vh;background:black}#log{max-height:115px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}form{display:flex;gap:8px}#status{font-size:14px;color:#ccc}h2{overflow-wrap:anywhere}dialog:has(video){width:min(95vw,1050px)}[hidden]{display:none!important}
-@media(max-width:1100px){header{gap:14px}b{margin-right:0}h1{font-size:4.7vw}}
-@media(max-width:850px){h1{font-size:min(7.8vw,32px)}main{height:auto;min-height:425px;padding-bottom:22px}main div{flex-wrap:wrap}header b{margin-right:auto}section{background-size:auto, max(100%,670px) auto}dialog{padding:15px}}
-@media(max-width:380px){main button{padding:0 8px!important;font-size:12px}main div{gap:5px}h2{font-size:17px}}
-select{font:inherit;background:#242424;color:white;padding:12px;border-radius:8px;max-width:100%}summary{cursor:pointer;color:#ccc;margin-top:20px}#file,#source{overflow-wrap:anywhere;max-width:100%}#status{margin:6px 0}#log{margin:12px 0}dialog video{max-height:45vh}#prompt{padding:12px;background:#262626;border-radius:10px}button:disabled{opacity:.5}
-</style>
-<dialog><div><h2 id="heading"></h2><em></em><button aria-label="Close" id="close">✕</button></div><summarybox id="panel"></summarybox></dialog>
+<div class="cinema-backdrop" aria-hidden="true"><img class="active" src="/hero.jpg" alt=""><img alt=""></div><header class=top><b>AfterHours</b><button type=button id=solo><i data-lucide="play"></i>Play solo</button></header>
+<main class=home><p class="featured-kicker">Tonight’s pick · Interstellar</p><h1>Watch a film together,<br>wherever you are.</h1>
+<p class="featured-copy"><strong>Interstellar</strong> · 2014 · 2h 49m · Science fiction<br>A former pilot joins a mission beyond Earth to find a future for humanity.</p>
+<button type="button" class="cinema-toggle" id="backgroundToggle">Pause backgrounds</button><button type=button id=drop><i data-lucide="film"></i>Drop a movie to open a room<small>Or click to choose one. MP4, M4V or WebM.</small></button>
+<button type="button" id="roomOpen">Create room manually</button><input type=file id=homeMovie accept="video/*" hidden>
+<div id=homeJoin><label for=homeCode>Have an invite?</label><input id=homeCode placeholder="Paste it here"><button type=button id=homeGo>Join</button></div>
+<p class=fine>Up to five people, with chat, voice and video.</p><section class="film-shelf" aria-label="Featured films"><h2>For the love of cinema</h2><p>A curated collection of film artwork. Bring your own movie to watch together.</p><div class="film-grid"><figure class="film-card"><img src="/0.jpg" alt="Dune: Part Two poster" loading="lazy"><figcaption>Dune: Part Two<small>2024 · Sci-fi · 2h 46m</small></figcaption></figure><figure class="film-card"><img src="/1.jpg" alt="The Dark Knight poster" loading="lazy"><figcaption>The Dark Knight<small>2008 · Crime · 2h 32m</small></figcaption></figure><figure class="film-card"><img src="/2.jpg" alt="Fight Club poster" loading="lazy"><figcaption>Fight Club<small>1999 · Drama · 2h 19m</small></figcaption></figure><figure class="film-card"><img src="/3.jpg" alt="The Godfather poster" loading="lazy"><figcaption>The Godfather<small>1972 · Crime · 2h 55m</small></figcaption></figure><figure class="film-card"><img src="/4.jpg" alt="Oppenheimer poster" loading="lazy"><figcaption>Oppenheimer<small>2023 · Drama · 3h</small></figcaption></figure><figure class="film-card"><img src="/5.jpg" alt="The Fellowship of the Ring poster" loading="lazy"><figcaption>The Fellowship of the Ring<small>2001 · Fantasy · 2h 58m</small></figcaption></figure><figure class="film-card"><img src="/6.jpg" alt="Interstellar poster" loading="lazy"><figcaption>Interstellar<small>2014 · Sci-fi · 2h 49m</small></figcaption></figure><figure class="film-card"><img src="/8.svg" alt="Inception title artwork" loading="lazy"><figcaption>Inception<small>2010 · Sci-fi · 2h 28m</small></figcaption></figure></div></section></main>
+<dialog><div><h2 id="heading"></h2><em></em><button type=button aria-label="Close" id="close"><i data-lucide="x"></i></button></div><section id="panel"></section></dialog>
+<script src="/icons.js"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 #panel{display:block;min-width:0}
@@ -72,13 +92,10 @@ dialog>div:first-child>em{display:none}
 #panel .jump #when{font-size:14px;font-variant-numeric:tabular-nums;width:85px;flex:none;text-align:center;border-radius:7px;padding:0 4px;height:36px}
 @media(max-width:480px){#panel #screen .viewer{padding:4px 6px;gap:6px}#panel .viewer button,#panel .jump button{padding:0 8px}#panel .viewer #elapsed{font-size:11px}#panel .viewer #sound{min-width:60px}#panel .jump #when{width:75px}#panel .meta span{font-size:12px}}
 @media(max-width:355px){#panel .viewer #volume{display:none}#panel .jump{order:3;width:100%;justify-content:flex-end}}
-</style>
-
-
-<style>
+</style><style>
 #panel .socialBar,#panel .callBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
 #panel .socialBar button,#panel .callBar button{font-size:13px;height:36px;padding:0 10px;border-radius:8px;background:#202020;color:#ddd}
-#panel button[aria-pressed=true]{border-color:#a6e3b4;color:#a6e3b4}
+#panel button[aria-pressed=true]{border-color:#c8a15a;color:#c8a15a}
 #panel #reactions,#panel #callControls{gap:5px;margin:0}
 #panel #reactions button{font-size:16px;padding:0 8px}
 #panel #viewerList{border-top:1px solid #323232;border-bottom:1px solid #323232;padding:8px 0}
@@ -86,7 +103,7 @@ dialog>div:first-child>em{display:none}
 #panel #readyCount{float:right;color:#aaa}
 #panel #members{padding:0;margin:8px 0;list-style:none;display:grid;gap:5px}
 #panel #members li{display:flex;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
-#panel #members .isReady{color:#a6e3b4}
+#panel #members .isReady{color:#c8a15a}
 #panel #members .notReady{color:#888}
 #panel #reactionBurst{margin:4px 0;font-size:14px;min-height:0}
 #panel #reactionBurst:empty,#panel #callStatus:empty{display:none}
@@ -100,10 +117,9 @@ dialog>div:first-child>em{display:none}
 #panel .callTile audio{display:none}
 #panel.cinema #viewerList,#panel.cinema #log,#panel.cinema form{display:none}
 @media(max-width:450px){#panel #reactions{width:100%}#panel #callTiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style>
-<style>
+</style><style>
 /* Room layout. One vertical column on phones, two panes in landscape. */
-dialog.screening{--mint:#adf1ce;--line:#27282c;--bg:#101113;background:var(--bg);border:0;padding:0;max-width:none;max-height:none;width:min(100vw,1280px);height:min(var(--usable,100dvh),880px);overflow:auto;border-radius:0;isolation:isolate}
+dialog.screening{--mint:#c8a15a;--line:#27282c;--bg:#0a0908;background:var(--bg);border:0;padding:0;max-width:none;max-height:none;width:min(100vw,1280px);height:min(var(--usable,100dvh),880px);overflow:auto;border-radius:0;isolation:isolate}
 .screening>div:first-child{position:absolute;inset:0 0 auto;z-index:2;pointer-events:none;height:54px;margin:0;padding:0 12px}
 .screening #heading{font:600 16px Arial;letter-spacing:-.5px}
 .screening #heading:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mint);vertical-align:1px;color:var(--mint);margin-right:7px}
@@ -221,9 +237,9 @@ dialog.screening{--mint:#adf1ce;--line:#27282c;--bg:#101113;background:var(--bg)
 /* v0.6.1: custom file surfaces and cinema-first room. */
 #panel .filePicker{display:flex;align-items:center;gap:10px;min-width:0;padding:9px;border:1px solid #34373b;border-radius:12px;background:#191b1e;position:relative;overflow:hidden}
 #panel .fileNative{position:absolute;width:1px!important;height:1px;padding:0;opacity:0;pointer-events:none}
-#panel .filePicker:focus-within,#panel .filePicker.dragging{border-color:#adf1ce}
+#panel .filePicker:focus-within,#panel .filePicker.dragging{border-color:#c8a15a}
 #panel .fileBrowse{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#282c30;color:#eee;border:1px solid #41454a;border-radius:9px;height:38px;padding:0 12px;white-space:nowrap}
-#panel .fileBrowse:hover{background:#353b40;color:#adf1ce}
+#panel .fileBrowse:hover{background:#353b40;color:#c8a15a}
 #panel .fileBrowse svg,#panel #hostMedia svg{width:18px;height:18px;flex:none}
 #panel .fileInfo{font-size:12px;color:#aeb2b7;overflow-wrap:anywhere;min-width:0}
 #panel .dropMovie{grid-column:1/-1;flex-direction:column;justify-content:center;padding:24px 12px;border-style:dashed;gap:10px}
@@ -232,11 +248,11 @@ dialog.screening{width:100vw;height:var(--usable,100dvh);margin:0;overflow:hidde
 #panel #hostPlayer{display:flex;flex-direction:column;min-height:0;margin:0;background:#050506;position:relative}
 #panel #hostPlayer video{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:48dvh;object-fit:contain;border-radius:0}
 #panel .hostControls{display:flex;flex-direction:column;gap:4px;margin:0;padding:8px 14px;background:#0c0d0f}
-#panel .hostControls input[type=range]{accent-color:#adf1ce;padding:0;min-width:0;cursor:pointer}
+#panel .hostControls input[type=range]{accent-color:#c8a15a;padding:0;min-width:0;cursor:pointer}
 #panel .hostControls .seek{width:100%;flex:none}
 #panel .playerActions{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin:0}
 #panel .playerActions button{background:transparent;border:0;color:#eee;height:36px;padding:0 7px;flex:none}
-#panel .playerActions button:hover{color:#adf1ce;background:#23262a}
+#panel .playerActions button:hover{color:#c8a15a;background:#23262a}
 #panel .playerActions svg{width:20px;height:20px}
 #panel .playerTime{font-size:12px;color:#bfc3c7;margin-right:auto;white-space:nowrap}
 #panel .hostVolume{width:65px;max-width:16vw;flex:none}
@@ -254,4 +270,19 @@ dialog.screening{width:100vw;height:var(--usable,100dvh);margin:0;overflow:hidde
 @media(min-width:930px),(orientation:landscape) and (min-width:540px){#panel #hostPlayer{flex:1;min-height:0}#panel #hostPlayer video{flex:1;height:0;min-height:0;max-height:none;aspect-ratio:auto}}
 @media(max-width:540px){#panel #hostMedia>div{flex-wrap:wrap}#panel #hostMedia label{flex-basis:100%}#panel .hostControls{padding:5px 8px}#panel .playerActions{gap:3px}#panel .playerActions button{padding:0 5px}#panel #hostPlayer video{max-height:35dvh}#panel #hostMedia{max-height:26dvh}}
 </style>
-<script src="/calls.js"></script><script src="/app.js"></script></html>
+<style>
+dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
+.screening #heading{font:19px Georgia,serif}
+#panel button,#panel .meta button,#panel .callBar button,#panel #discussion form button,#panel #discussion form input,#panel .jump #when{border-radius:4px}
+#panel #create,#panel #discussion form button{background:var(--am);color:#171208}
+#panel .meta button[aria-pressed=true],#panel .callBar button[aria-pressed=true],#panel .callBar #callJoin{background:#2b2315;color:var(--am);border-color:#5c4a29}
+#panel .filePicker{border-radius:4px;background:var(--bg);border-color:var(--ln)}
+#panel .filePicker:focus-within,#panel .filePicker.dragging,#panel .hostControls input[type=range]{border-color:var(--am);accent-color:var(--am)}
+#panel .hostControls,#panel #hostMedia,#panel .viewer,#panel #screen .viewer{background:var(--bg)}
+#panel .playerActions button:hover,#panel .fileBrowse:hover{color:var(--am)}
+#panel #discussion .callTile,#panel #members{border-radius:4px;background:var(--sur)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#roomOpen{margin-top:16px} #panel .dropMovie{grid-column:1/-1} #panel .fileBrowse{flex-shrink:0} #panel #hostZone{margin:16px 0} #panel .playerActions{min-width:0} #panel #hostMedia{background:var(--sur)}
+</style>
+<script src="/calls.js"></script><script src="/app.js"></script><script src="/backgrounds.js"></script></html>

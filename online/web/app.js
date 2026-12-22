@@ -95,8 +95,8 @@ function play(){
  }
 }
 
-function rooms(){
- const invited=!!entry.get('join')
+function rooms({file=null,invite=null}={}){
+ const invited=!!(invite||entry.get('join')) && !file
  show('Watch together',
    '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
    '<div id="hostZone" hidden><label for="movie">Choose a movie from your device</label>'+
@@ -106,7 +106,8 @@ function rooms(){
    '<div id="joinZone" class="bar"><input id="code" aria-label="Room invite" placeholder="Paste invite or code"><button id="join">Join</button></div>'+
    '<p id="status" role="status"></p><p id="note"></p>')
  $('#hostZone').hidden=invited
- $('#code').value=entry.get('join')||''
+ $('#code').value=invite||entry.get('join')||''
+ if(file){const dt=new DataTransfer();dt.items.add(file);$('#movie').files=dt.files;$('#movie').dispatchEvent(new Event('change',{bubbles:true}));}
  const mode=$('#mode')
  if(canRelay)mode.add(new Option('Server stream','relay',true,true))
  mode.hidden=!canRelay
@@ -222,7 +223,7 @@ function watch(ws,room,file,audio){
    '<form><input required maxlength="300" aria-label="Chat message" placeholder="Message the room" autocomplete="off"><button>Send</button></form>'+
    '<p id="note"></p>')
  const v=$('video'),status=$('#status'),retry=$('#retry'),log=$('#log'),playback=$('#playback')
- let nextMovie=null, subtitleUrl=null, externalUrl=null, externalAudio=null
+ let nextMovie=null, subtitleUrl=null
  const peers=new Map(),waiting=new Set()
  let shared=null,active=true,chain=Promise.resolve(),paused=room.paused
  const send=m=>{
@@ -244,7 +245,7 @@ function watch(ws,room,file,audio){
  pane.append(header,primary,$('.meta'),status)
  if(owner){
    const settings=document.createElement('details');settings.id='hostMedia';
-   settings.innerHTML='<summary><i data-lucide="settings-2"></i> Movie settings <i data-lucide="chevron-down"></i></summary><div><label>Change movie <input id="replaceMovie" type="file" accept="video/*"></label></div><div><label>Audio track <select id="audioTrack"><option>Default</option></select></label><label>Subtitles <select id="subtitleTrack"><option value="off">Off</option></select></label></div><div><label>Load SRT / VTT <input id="subtitleFile" type="file" accept=".srt,.vtt"></label><label>Add audio file <input id="externalFile" type="file" accept="audio/*"></label><button id="removeAudio" type="button">Original audio</button></div><p id="mediaNote">External tracks are local to the host; server-stream guests receive the original movie file.</p>';
+   settings.innerHTML='<summary><i data-lucide="settings-2"></i> Movie settings <i data-lucide="chevron-down"></i></summary><div><label>Change movie <input id="replaceMovie" type="file" accept="video/*"></label></div><div><label>Audio track <select id="audioTrack"><option>Default</option></select></label><label>Subtitles <select id="subtitleTrack"><option value="off">Off</option></select></label></div><div><label>Load SRT / VTT <input id="subtitleFile" type="file" accept=".srt,.vtt"></label></div><p id="mediaNote">External subtitles are local to the host; server-stream guests receive the original movie file.</p>';
    pane.append(settings);filePickers(settings)
  }
  const toolbar=$('.meta')
@@ -332,7 +333,7 @@ function watch(ws,room,file,audio){
    ws.onclose=ws.onmessage=null
    ws.close()
    shared?.stop()
-   externalAudio?.pause();if(externalUrl)URL.revokeObjectURL(externalUrl);if(subtitleUrl)URL.revokeObjectURL(subtitleUrl)
+   if(subtitleUrl)URL.revokeObjectURL(subtitleUrl)
    audio?.close().catch(()=>{})
    v.pause();v.srcObject=null
  }
@@ -650,7 +651,7 @@ function watch(ws,room,file,audio){
    clock()
  }
  function clearTracks(){
-   externalAudio?.pause();externalAudio=null;if(externalUrl)URL.revokeObjectURL(externalUrl);externalUrl=null;v.muted=false;
+
    v.querySelectorAll('track').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);subtitleUrl=null;
    $('#subtitleTrack').replaceChildren(new Option('Off','off'));$('#audioTrack').replaceChildren(new Option('Default','0'));
  }
@@ -677,10 +678,6 @@ function watch(ws,room,file,audio){
    v.querySelectorAll('track[data-external]').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);
    const track=document.createElement('track');track.kind='subtitles';track.label=f.name;track.dataset.external='1';track.src=subtitleUrl=URL.createObjectURL(new Blob([text],{type:'text/vtt'}));v.append(track);track.track.mode='showing';refreshTracks();
  }
- function syncAudio(){if(!externalAudio)return;if(Math.abs(externalAudio.currentTime-v.currentTime)>.3)externalAudio.currentTime=v.currentTime;externalAudio.playbackRate=v.playbackRate;if(v.paused||v.ended||v.readyState<3)externalAudio.pause();else externalAudio.play().catch(()=>{});}
- for(const event of ['playing','pause','seeked','ratechange','waiting','ended','timeupdate'])v.addEventListener(event,syncAudio);
- $('#externalFile').onchange=e=>{const f=e.target.files[0];if(!f)return;externalAudio?.pause();if(externalUrl)URL.revokeObjectURL(externalUrl);externalAudio=new Audio(externalUrl=URL.createObjectURL(f));externalAudio.onloadedmetadata=syncAudio;v.muted=true;syncAudio()};
- $('#removeAudio').onclick=()=>{externalAudio?.pause();externalAudio=null;if(externalUrl)URL.revokeObjectURL(externalUrl);externalUrl=null;v.muted=false};
  const when=$('#when')
  function jump(){
    if(!active||!Number.isFinite(v.duration))return
@@ -705,18 +702,18 @@ function watch(ws,room,file,audio){
  v.src=url=URL.createObjectURL(file)
  clock()
 }
-cards($('article'),[0,1,2,3,4,5])
-const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
-document.querySelectorAll('header strong,header span').forEach((el,i)=>action(el,nav[i]))
-Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}).forEach(([icon,name],i)=>{
- const el=document.createElement('div');el.innerHTML='<i data-lucide="'+icon+'"></i>'+name
- action(el,nav[i]);$('footer').append(el)
-})
-action($('#search'),()=>library());action($('body>div span'),()=>library());action($('header button'),rooms)
-action($('main button'),rooms);action($('main button:nth-child(2)'),()=>play())
-action($('main button:last-child'),()=>{save(6);library(true)})
-lucide.createIcons()
-if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
+const drop=$('#drop'), homeMovie=$('#homeMovie');
+$('#solo').onclick=play;
+$('#roomOpen').onclick=()=>rooms();
+drop.onclick=()=>homeMovie.click();
+homeMovie.onchange=()=>{const file=homeMovie.files[0];if(file)rooms({file});homeMovie.value=''};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer.files[0];if(file)rooms({file})};
+const joinHome=()=>rooms({invite:$('#homeCode').value.trim()||null});
+$('#homeGo').onclick=joinHome;
+$('#homeCode').onkeydown=e=>{if(e.key==='Enter')joinHome()};
+lucide.createIcons();
 
 $('#close').onclick=()=>modal.close()
 panel.addEventListener('click',ev=>{

@@ -23,16 +23,15 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
                 errors=[]
                 page.on('pageerror',lambda e: errors.append(str(e)))
                 page.goto(url)
-                assert page.locator('main h1').inner_text()=='INTERSTELLAR'
-                assert page.evaluate("document.images.length===6 && [...document.images].every(i=>i.naturalWidth>0) && getComputedStyle(document.querySelector('section')).backgroundImage.includes('hero.jpg')")
+                assert 'Watch a film together' in page.locator('main h1').inner_text()
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-                page.locator('main button').nth(2).click()
-                assert page.locator('dialog article img').count()==1
+                page.click('#solo')
+                assert page.locator('#soloFile').count()==1
                 page.click('#close')
-                page.locator('main button').first.click()
+                page.click('#roomOpen')
                 assert page.locator('#nick').is_visible() and not errors,errors
                 page.close()
-            print('PASS', 'hosted config' if hosted else 'local', 'all images, homepage, saved film and room entry')
+            print('PASS', 'hosted config' if hosted else 'local', 'homepage, solo and room entry')
         finally:
             proc.terminate()
             proc.wait()

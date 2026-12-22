@@ -208,6 +208,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(move || async move { ([(header::CONTENT_TYPE, "image/jpeg")], data) }),
         );
     }
+    router = router.route("/8.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], include_str!("../web/art/8.svg")) })).route("/backgrounds.js", get(|| async { script(include_str!("../web/backgrounds.js")) }));
     let listener = TcpListener::bind((addr, port)).await?;
     if local {
         println!("Local test only. Open on this laptop:\n{origin}/");
