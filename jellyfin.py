@@ -76,7 +76,7 @@ class Jellyfin:
                 params = dict(userId=self.user, recursive="true", includeItemTypes="Movie",
                               fields="Overview,Genres,People", sortBy="DateCreated,SortName",
                               sortOrder="Descending", startIndex=offset, limit=200,
-                              enableImages="true", enableTotalRecordCount="true")
+                              enableImages="true", enableUserData="true", enableTotalRecordCount="true")
                 page = self.read("/Items?" + urlencode(params))
                 rows = page["Items"]
                 before = len(found)
@@ -86,8 +86,12 @@ class Jellyfin:
                         continue
                     art = '/art/' + self.art.setdefault(item, secrets.token_hex(16))
                     people=[p for p in row.get('People') or [] if isinstance(p,dict) and p.get('Name')]
+                    user_data=row.get("UserData") or {}
                     found[item] = dict(id=item, title=row.get("Name") or "Untitled",
                         year=row.get("ProductionYear"), rating=row.get("OfficialRating"),
+                        duration=(row.get("RunTimeTicks") or 0)/10000000,
+                        position=(user_data.get("PlaybackPositionTicks") or 0)/10000000,
+                        lastPlayed=user_data.get("LastPlayedDate"),
                         minutes=round((row.get("RunTimeTicks") or 0)/600000000),
                         directors=[p['Name'] for p in people if p.get('Type')=='Director'][:4],
                         cast=[p['Name'] for p in people if p.get('Type')=='Actor'][:8],

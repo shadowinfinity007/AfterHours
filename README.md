@@ -165,6 +165,8 @@ Incoming voices start at 30%. After joining voice, guests can open Options to fi
 
 Use the laptop owner link with Jellyfin enabled. The featured banner uses up to five available backdrops. It rotates every ten seconds while visible, with manual controls and a reduced-motion default. Details includes credits and rating when supplied by Jellyfin. Genres with at least two movies get a shelf. Tap the film count to open the whole genre.
 
-Solo play saves elapsed time in the current browser for each Jellyfin movie. It starts after three seconds. The last 5% (at most one minute) counts as finished. Use Details to start over. This progress is independent of Jellyfin watch history and shared rooms. Use the same browser profile, hostname and port to keep it.
+Solo play and hosting a Jellyfin movie save elapsed time in the owner’s browser. Continue watching stays visible even with no saved films. It starts after three seconds. The last 5% (at most one minute) counts as finished. Use Details to start over. The dashboard also reads Jellyfin resume positions when available, using the newer timestamp when available. It does not write progress back to Jellyfin. Resume starts solo playback and never moves the shared clock. Use the same browser profile, hostname and port to keep it.
 
 The owner dashboard shows rooms with viewers still present. Closing a room window leaves the room. Use Return to room to resume hosting while others are there. Stopping the server ends all rooms. Guests do not see the owner's dashboard.
+
+Hover over a movie poster, focus it with Tab, or hold it on a touchscreen for about half a second to preview the title and available release year. A normal tap opens details.

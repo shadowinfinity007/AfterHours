@@ -1,4 +1,4 @@
-// Solo progress belongs to this browser. Room synchronization uses the server clock.
+// The owner can resume privately without changing the shared room clock.
 let historyMap={},slides=[],slideIndex=0,rotation,roomRequest=0
 let autoSlide=!matchMedia('(prefers-reduced-motion: reduce)').matches
 const historyKey='afterhours.progress.v2'
@@ -20,16 +20,19 @@ function restoreHistory(){
   }catch{}
 }
 function progress(f){
-  const p=historyMap[f.id]
-  return p&&Number.isFinite(p.time)&&p.time>=3&&Number.isFinite(p.total)&&p.time<p.total?p:null
+  const local=historyMap[f.id], updated=Date.parse(f.lastPlayed)||0
+  const remote={time:f.position,total:f.duration,updated}
+  const p=(!local||updated>local.updated)&&remote.time>0?remote:local
+  return p&&Number.isFinite(p.time)&&p.time>=3&&Number.isFinite(p.total)&&p.total-p.time>Math.min(60,p.total*.05)?p:null
 }
 function rememberPlayback(video,f,restart){
   const previous=progress(f)
   let last=0,started=false
   const save=()=>{
-    const time=video.currentTime,total=video.duration
+    const time=video.currentTime,total=Number.isFinite(video.duration)?video.duration:f.duration
     if(!started||video.switchingTrack||video.seeking||!Number.isFinite(total)||total<=0)return
-    if(video.ended||time<3||total-time<=Math.min(60,total*.05))delete historyMap[f.id]
+    if(time<3&&!video.ended&&restart!==true)return
+    if(video.ended||time<3||total-time<=Math.min(60,total*.05))historyMap[f.id]={updated:Date.now()}
     else historyMap[f.id]={time,total,updated:Date.now()}
     try{localStorage.setItem(historyKey,JSON.stringify(historyMap))}catch{}
     last=Date.now()
@@ -52,7 +55,11 @@ function renderProgress(){
   const row=$('#resumeRow')
   row.replaceChildren()
   const items=films.filter(progress).sort((a,b)=>progress(b).updated-progress(a).updated)
-  row.hidden=!items.length
+  row.hidden=false
+  if(!items.length){
+    row.append(element('h2','','Continue watching'),element('p','emptyHistory',
+      'Play a Jellyfin movie solo or host a room. After a few seconds, your place will appear here.'))
+  }
   if(items.length){
     const rail=element('div','continueRail')
     row.append(element('h2','','Continue watching'),rail)
@@ -212,4 +219,52 @@ async function refreshRooms(){
       line.append(title,state,join);row.append(line)
     }
   }catch{if(seq===roomRequest){row.hidden=true;delete row.dataset.list}}
+}
+
+// A hold reveals the label without treating its release as a tap.
+function posterCard(title,poster,open,year){
+  const card=element('button','cover')
+  card.setAttribute('aria-label',title)
+  if(poster){
+    const image=new Image()
+    image.alt='';image.loading='lazy';image.draggable=false
+    image.onerror=()=>{image.remove();card.classList.add('noImage')}
+    image.src=poster
+    card.append(image)
+  }else card.classList.add('noImage')
+  const overlay=element('div','posterPreview')
+  overlay.append(element('span','',title))
+  if(year)overlay.append(element('time','',year))
+  card.append(overlay)
+  let hold,hide,origin,suppress=false
+  card.onpointerdown=e=>{
+    clearTimeout(hold);clearTimeout(hide)
+    card.classList.remove('peek')
+    suppress=false
+    if(e.pointerType==='mouse'||!e.isPrimary)return
+    origin=e
+    hold=setTimeout(()=>{
+      if(!card.isConnected)return
+      suppress=true
+      card.classList.add('peek')
+    },360)
+  }
+  function cancel(){
+    clearTimeout(hold);origin=null
+    card.classList.remove('peek')
+  }
+  card.onpointermove=e=>{
+    if(origin&&Math.hypot(e.clientX-origin.clientX,e.clientY-origin.clientY)>12)cancel()
+  }
+  card.onpointercancel=cancel
+  card.onpointerup=()=>{
+    clearTimeout(hold);origin=null
+    if(suppress)hide=setTimeout(()=>card.classList.remove('peek'),1400)
+  }
+  card.oncontextmenu=e=>{if(origin||suppress)e.preventDefault()}
+  card.onclick=e=>{
+    if(suppress&&e.detail){e.preventDefault();return}
+    open()
+  }
+  return card
 }

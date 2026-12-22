@@ -96,7 +96,7 @@ def handle(path,d,local):
         if not local or d.get('admin')!=admin:raise ValueError
         if path=='/return':
             code=d['code']
-            return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code,name=rooms[code].get('host_name','Stark'))
+            return dict(code=code,key=rooms[code]['key'],item=remote_streams.get(rooms[code]['original']),invite=base+'/#join='+code,name=rooms[code].get('host_name','Stark'))
         active=[]
         for code,r in rooms.items():
             viewers=[x for x in r['people'].values() if now-x['seen']<=12]
@@ -121,7 +121,7 @@ def handle(path,d,local):
         code=secrets.token_hex(5)
         rooms[code]=dict(last=now,key=token(),original=src,src=src,source='Room owner',offer=None,
                          people={}, calls={}, reactions=[], messages=[],time=0,paused=True,beat=-100,revision=0,title=title)
-        return dict(code=code,key=rooms[code]['key'],invite=base+'/#join='+code)
+        return dict(code=code,key=rooms[code]['key'],item=remote_streams.get(rooms[code]['original']),invite=base+'/#join='+code)
     r=rooms[d['code']]
     r['last']=now
     owner=d.get('key')==r['key']
