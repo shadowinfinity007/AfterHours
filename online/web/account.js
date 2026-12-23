@@ -3,13 +3,52 @@ const accounts=(()=>{
  const el=id=>document.getElementById(id)
  const account=el('account'), board=el('ongoing'), list=el('liveRooms')
  let client,session,version=0,signup=false,configured=true
- function login(){
+ const pendingKey='afterhours.oauth.room'
+ function login(request=null,message=''){
    signup=false
-   show('Sign in',`<form id="credentials"><label for="email">Email</label><input type="email" id="email" autocomplete="email" required>
-   <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+   show('Sign in',`<form id="credentials">
+   <button type="button" id="googleAuth">
+     <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
+       <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.909c1.702-1.567 2.683-3.875 2.683-6.614z"/>
+       <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.957-2.181l-2.909-2.258c-.806.54-1.836.859-3.048.859-2.344 0-4.328-1.583-5.036-3.71H.957v2.332A9 9 0 0 0 9 18z"/>
+       <path fill="#FBBC05" d="M3.964 10.71a5.41 5.41 0 0 1 0-3.42V4.958H.957a9 9 0 0 0 0 8.084l3.007-2.332z"/>
+       <path fill="#EA4335" d="M9 3.58c1.321 0 2.507.454 3.44 1.346l2.581-2.582C13.463.892 11.426 0 9 0A9 9 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/>
+     </svg>Continue with Google
+   </button>
+   <span class="divider">or use email</span>
+   <label for="email">Email</label><input type="email" id="email" placeholder="you@example.com" autocomplete="email" autocapitalize="none" required>
+   <label for="password">Password</label>
+   <span class="passwordField"><input id="password" type="password" autocomplete="current-password" required>
+     <button type="button" id="reveal" aria-label="Show password"><i data-lucide="eye"></i></button>
+   </span>
    <p id="authMessage" role="status"></p><button id="submitAuth">Sign in</button>
    <button type="button" id="switchAuth">Create an account</button></form>`)
    const submit=el('submitAuth'),other=el('switchAuth'),note=el('authMessage'),pwd=el('password')
+   const google=el('googleAuth'),reveal=el('reveal')
+   const busy=value=>{google.disabled=submit.disabled=other.disabled=value}
+   note.textContent=message
+   reveal.onclick=()=>{
+     const visible=pwd.type==='password'
+     pwd.type=visible?'text':'password'
+     reveal.setAttribute('aria-label',visible?'Hide password':'Show password')
+     reveal.innerHTML=visible?'<i data-lucide="eye-off"></i>':'<i data-lucide="eye"></i>'
+     lucide.createIcons()
+   }
+   google.onclick=async()=>{
+     busy(true)
+     note.textContent='Opening Google…'
+     try{
+       // The invite stays in this tab. Never pass it or a file to the provider.
+       const code=(request?.invite||'').split('#join=').pop().trim()
+       sessionStorage.setItem(pendingKey,/^[a-f0-9]{32}$/.test(code)?code:request?'host':'')
+       const {data,error}=await client.signInWithOAuth({provider:'google',
+         options:{redirectTo:location.origin+'/',skipBrowserRedirect:true}})
+       if(error||!data?.url)throw Error()
+       if(google.isConnected)location.assign(data.url)
+     }catch{
+       note.textContent='Could not open Google. Allow site storage or sign in with email.'
+     }finally{busy(false)}
+   }
    other.onclick=()=>{
      signup=!signup
      el('heading').textContent=submit.textContent=signup?'Create account':'Sign in'
@@ -17,20 +56,25 @@ const accounts=(()=>{
      pwd.autocomplete=signup?'new-password':'current-password'
      note.textContent=''
    }
+   // A confirmation link can complete sign-in in a second tab.
+   el('credentials').addEventListener('authenticated',()=>{
+     if(request)rooms(request)
+     else modal.close()
+   },{once:true})
    el('credentials').onsubmit=async e=>{
      e.preventDefault()
-     submit.disabled=other.disabled=true
+     busy(true)
+     note.textContent=''
      const creds={email:el('email').value.trim(),password:pwd.value}
      try{
        const {data,error}=await (signup?client.signUp(creds):client.signInWithPassword(creds))
        if(error)throw error
-       if(!data.session){other.disabled=false;other.click();note.textContent='Check your inbox to confirm your email, then sign in here.';return}
-       if(!submit.isConnected)return
-       session=data.session
-       if(entry.get('join'))rooms()
-       else modal.close()
+       if(!submit.isConnected||data.session)return
+       other.disabled=false
+       if(signup)other.click()
+       note.textContent='Check your inbox. Open the confirmation link in this browser or sign in here after confirming.'
      }catch(err){note.textContent=err.message}
-     finally{submit.disabled=other.disabled=false}
+     finally{busy(false)}
    }
  }
  async function token(){
@@ -71,6 +115,7 @@ const accounts=(()=>{
    if(session?.user.id!==s?.user.id){list.replaceChildren();board.hidden=true}
    if(session&&!s&&modal.open){clean();modal.close()}
    session=s
+   if(s&&modal.open)el('credentials')?.dispatchEvent(new Event('authenticated'))
    account.textContent=s?'Sign out':'Sign in'
    account.title=s?.user.email||''
    account.onclick=async()=>{
@@ -80,6 +125,27 @@ const accounts=(()=>{
    }
    setTimeout(refresh,0)
  }
+ async function finishRedirect(){
+   const query=new URLSearchParams(location.search)
+   const error=query.get('error')||entry.get('error')
+   const code=query.get('code')
+   if(!error&&!code&&!entry.has('access_token'))return
+   // auth-js exchanges the one-time PKCE code using the verifier kept by this browser.
+   history.replaceState(null,'',location.pathname)
+   let request=null
+   try{
+     const pending=sessionStorage.getItem(pendingKey)
+     sessionStorage.removeItem(pendingKey)
+     if(pending==='host')request={}
+     else if(/^[a-f0-9]{32}$/.test(pending))request={invite:pending}
+     if(code&&!error){
+       const result=await client.exchangeCodeForSession(code)
+       if(result.data.session)return {request}
+     }
+   }catch{}
+   return {request,message:error==='access_denied'?'Google sign-in was cancelled. Try again or use email.':
+     'Sign in again to continue. Open confirmation links in the same browser.'}
+ }
  const ready=(async()=>{
    if(document.readyState==="loading")await new Promise(resolve=>document.addEventListener("DOMContentLoaded",resolve,{once:true}))
    try{
@@ -87,7 +153,8 @@ const accounts=(()=>{
      if(!response.ok)throw Error()
      const cfg=await response.json()
      if(!cfg){configured=false;return}
-     client=new AfterAuth.AuthClient({url:cfg.url+'/auth/v1',headers:{apikey:cfg.key},storageKey:'afterhours-'+cfg.url,detectSessionInUrl:false})
+     client=new AfterAuth.AuthClient({url:cfg.url+'/auth/v1',headers:{apikey:cfg.key},storageKey:'afterhours-'+cfg.url,flowType:'pkce',detectSessionInUrl:false})
+     const callback=await finishRedirect()
      client.onAuthStateChange((event,s)=>update(s))
      update((await client.getSession()).data.session)
      account.hidden=false
@@ -95,11 +162,17 @@ const accounts=(()=>{
      window.addEventListener('online',refresh)
      document.addEventListener('visibilitychange',refresh)
      modal.addEventListener('close',refresh)
+     return callback
    }catch{
      account.hidden=false;account.textContent='Retry sign-in';account.onclick=()=>location.reload()
      homeNotice.textContent='Sign-in unavailable. Reload to retry.';homeNotice.hidden=false
    }
  })()
- return {ready,token,guard(){if(!configured||session)return true;if(client)login();return false},
+ return {ready,token,guard(request){if(!configured||session)return true;if(client)login(request);return false},
+   resume(callback){
+     if(callback?.message)return login(callback.request,callback.message)
+     if(callback?.request)return rooms(callback.request)
+     if(entry.has('join')||entry.has('host'))rooms({invite:entry.get('join')})
+   },
    get uid(){return session?.user.id},get enabled(){return configured}}
 })()

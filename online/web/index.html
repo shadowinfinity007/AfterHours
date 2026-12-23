@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset=utf-8 data-relay="0"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>AfterHours</title><style>
+<!doctype html><html lang="en"><head><meta charset=utf-8 data-relay="0"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#0c0c0e"><title>AfterHours</title><style>
 
 :root{--bg:#0a0908;--sur:#141210;--ink:#ede6d8;--mu:#9b9387;--am:#c8a15a;--ln:#2a2621}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -8,59 +8,17 @@ button,input,select{font:inherit;color:var(--ink);border:1px solid var(--ln);bor
 button{justify-content:center;height:44px;padding:0 16px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
 button:hover{border-color:var(--am)}button:disabled{opacity:.45;cursor:default}input,select{height:44px;padding:0 12px;min-width:0}
 :focus-visible{outline:2px solid var(--am);outline-offset:2px}
-.top,.home{max-width:1040px;margin:auto;padding:0 24px}.top{justify-content:space-between;height:80px}.top b{font:24px Georgia,serif}
-.home{padding-top:6vh;padding-bottom:48px}.home h1{font:400 clamp(38px,6.5vw,76px)/1.05 Georgia,serif;letter-spacing:-.02em;margin:0 0 40px}
-#drop{width:100%;height:auto;aspect-ratio:2.39;min-height:210px;flex-direction:column;justify-content:center;background:#000;border-width:1px 0;border-radius:0;font:400 clamp(21px,3vw,32px) Georgia,serif}
-#drop small{font:14px system-ui,sans-serif;color:var(--mu)}#drop svg{width:30px;height:30px;color:var(--am)}#drop.over{background:var(--sur);border-color:var(--am)}
-#homeJoin{margin-top:28px;flex-wrap:wrap}#homeCode{flex:1;max-width:380px}.fine{color:var(--mu);font-size:14px;margin-top:32px}
 dialog{background:var(--sur);color:var(--ink);border:1px solid var(--ln);border-radius:6px;width:min(94vw,560px);padding:24px;max-height:94dvh;overflow:auto}
 dialog::backdrop{background:#000d}dialog h2{font:400 26px Georgia,serif;margin:0}video{width:100%;background:#000}
 body{position:relative;isolation:isolate;min-height:100vh}
-.home #drop{max-width:600px;min-height:150px;aspect-ratio:auto;padding:28px;background:#0a0908b8;border:1px solid #c8a15a66;border-radius:6px;backdrop-filter:blur(8px)}
-.home #roomOpen{margin-top:12px;background:#141210cc}.home h1{margin-bottom:22px;text-shadow:0 2px 24px #000}
-.featured-kicker{color:var(--am);font-size:11px;letter-spacing:.24em;text-transform:uppercase;margin:0 0 8px}
-.featured-copy{max-width:540px;color:#e2d9cb;margin:0 0 26px;text-shadow:0 2px 8px #000}.featured-copy strong{color:#fff;font-weight:600}
-.film-shelf{margin-top:44px}.film-shelf h2{font:400 25px Georgia,serif;margin:0 0 4px}.film-shelf>p{color:var(--mu);font-size:13px;margin:0 0 18px}
-.film-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px}.film-card{margin:0;min-width:0}.film-card img{width:100%;aspect-ratio:2/3;object-fit:cover;border:1px solid #ffffff20;border-radius:4px;display:block}.film-card figcaption{padding-top:8px;font-size:13px;line-height:1.35}.film-card small{display:block;color:var(--mu);font-size:11px;margin-top:4px}
-@media(max-width:700px){.film-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.home #drop{width:100%}body::before{background-position:center,center,65% top}.featured-copy{font-size:14px}}
- .cinema-backdrop{position:absolute;inset:0 0 auto;height:min(850px,100vh);overflow:hidden;z-index:-1;pointer-events:none;background:#0a0908}.cinema-backdrop img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:center 35%;opacity:0;transform:scale(1.035);transition:opacity 1.2s ease,transform 6s ease-out}.cinema-backdrop img.active{opacity:1;transform:scale(1.1)}.cinema-backdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0a0908ed 5%,#0a090899 45%,#0a090833),linear-gradient(0deg,#0a0908,transparent 65%)}.featured-copy,.featured-kicker{transition:opacity .35s ease}.cinema-toggle{font-size:12px;margin-bottom:12px}@media(prefers-reduced-motion:reduce){.cinema-backdrop img{transform:none!important;transition:none!important}}
-</style>
-<div class="cinema-backdrop" aria-hidden="true"><img class="active" src="/hero.jpg" alt=""><img alt=""></div><header class=top><b>AfterHours</b><button type=button id=solo><i data-lucide="play"></i>Play solo</button><button type="button" id="account" hidden>Sign in</button></header>
-<main class=home>
-<section id="ongoing" hidden aria-label="Ongoing watch parties"><h2>Still watching</h2><div id="liveRooms"></div></section>
-<style>
-#ongoing{max-width:540px;margin:0 0 26px}
-#ongoing h2{font:24px Georgia,serif;margin:0 0 12px}
-#liveRooms article{display:flex;align-items:center;gap:14px;justify-content:space-between;padding:12px 16px;margin-bottom:8px;border:1px solid #494337;border-radius:12px;background:#181614ed}
-#liveRooms strong{overflow-wrap:anywhere}
-#liveRooms strong:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#68d79d;margin-right:10px}
-#liveRooms button,#submitAuth{background:#edce91;color:#19140d;font-weight:600}
-#panel #credentials{display:grid;gap:12px;grid-template-columns:1fr}
-#panel #credentials input{width:100%}
-#account[hidden],#ongoing[hidden]{display:none}
-.top{flex-wrap:wrap;height:auto;min-height:80px}
-#account,#liveRooms button{cursor:pointer}
-</style><p class="featured-kicker">Tonight’s pick · Interstellar</p><h1>Watch a film together,<br>wherever you are.</h1>
-<p class="featured-copy"><strong>Interstellar</strong> · 2014 · 2h 49m · Science fiction<br>A former pilot joins a mission beyond Earth to find a future for humanity.</p>
-<button type="button" class="cinema-toggle" id="backgroundToggle">Pause backgrounds</button><button type=button id=drop><i data-lucide="film"></i>Drop a movie to open a room<small>Or click to choose one. MP4, M4V or WebM.</small></button>
-<button type="button" id="roomOpen">Create room manually</button><input type=file id=homeMovie accept="video/*" hidden>
-<div id=homeJoin><label for=homeCode>Have an invite?</label><input id=homeCode placeholder="Paste it here"><button type=button id=homeGo>Join</button></div>
-<p class=fine>Up to five people, with chat, voice and video.</p><section class="film-shelf" aria-label="Featured films"><h2>For the love of cinema</h2><p>A curated collection of film artwork. Bring your own movie to watch together.</p><div class="film-grid"><figure class="film-card"><img src="/0.jpg" alt="Dune: Part Two poster" loading="lazy"><figcaption>Dune: Part Two<small>2024 · Sci-fi · 2h 46m</small></figcaption></figure><figure class="film-card"><img src="/1.jpg" alt="The Dark Knight poster" loading="lazy"><figcaption>The Dark Knight<small>2008 · Crime · 2h 32m</small></figcaption></figure><figure class="film-card"><img src="/2.jpg" alt="Fight Club poster" loading="lazy"><figcaption>Fight Club<small>1999 · Drama · 2h 19m</small></figcaption></figure><figure class="film-card"><img src="/3.jpg" alt="The Godfather poster" loading="lazy"><figcaption>The Godfather<small>1972 · Crime · 2h 55m</small></figcaption></figure><figure class="film-card"><img src="/4.jpg" alt="Oppenheimer poster" loading="lazy"><figcaption>Oppenheimer<small>2023 · Drama · 3h</small></figcaption></figure><figure class="film-card"><img src="/5.jpg" alt="The Fellowship of the Ring poster" loading="lazy"><figcaption>The Fellowship of the Ring<small>2001 · Fantasy · 2h 58m</small></figcaption></figure><figure class="film-card"><img src="/6.jpg" alt="Interstellar poster" loading="lazy"><figcaption>Interstellar<small>2014 · Sci-fi · 2h 49m</small></figcaption></figure><figure class="film-card"><img src="/8.svg" alt="Inception title artwork" loading="lazy"><figcaption>Inception<small>2010 · Sci-fi · 2h 28m</small></figcaption></figure></div></section></main>
-<p id="roomNotice" role="status" hidden></p>
-<dialog><div><h2 id="heading"></h2><em></em><button type=button aria-label="Close" id="close"><i data-lucide="x"></i></button></div><section id="panel"></section></dialog>
-<dialog id="leaveConfirm" aria-labelledby="leaveTitle" aria-describedby="leaveText">
-<h2 id="leaveTitle">Leave room?</h2><p id="leaveText"></p>
-<div class="leaveActions"><button type="button" id="cancelLeave" autofocus>Cancel</button><button type="button" id="confirmLeave">Leave room</button></div>
-</dialog>
-<style>
+
 #leaveConfirm{width:min(90vw,420px);padding:24px;height:auto}
 #leaveConfirm .leaveActions{display:flex;gap:12px;justify-content:flex-end;margin-top:20px}
 #leaveConfirm button{cursor:pointer;justify-content:center}
 #confirmLeave{background:#b91c1c;color:white;border-color:#b91c1c}
 #roomNotice:not([hidden]){position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:20;background:#202020;color:white;border:1px solid #555;padding:14px 20px;border-radius:8px;max-width:90vw;text-align:center}
-</style>
-<script src="/icons.js"></script>
-<style>
+
+
 *,*::before,*::after{box-sizing:border-box}
 #panel{display:block;min-width:0}
 #panel>div,#panel form{min-width:0}
@@ -118,7 +76,8 @@ dialog>div:first-child>em{display:none}
 #panel .jump #when{font-size:14px;font-variant-numeric:tabular-nums;width:85px;flex:none;text-align:center;border-radius:7px;padding:0 4px;height:36px}
 @media(max-width:480px){#panel #screen .viewer{padding:4px 6px;gap:6px}#panel .viewer button,#panel .jump button{padding:0 8px}#panel .viewer #elapsed{font-size:11px}#panel .viewer #sound{min-width:60px}#panel .jump #when{width:75px}#panel .meta span{font-size:12px}}
 @media(max-width:355px){#panel .viewer #volume{display:none}#panel .jump{order:3;width:100%;justify-content:flex-end}}
-</style><style>
+
+
 #panel .socialBar,#panel .callBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
 #panel .socialBar button,#panel .callBar button{font-size:13px;height:36px;padding:0 10px;border-radius:8px;background:#202020;color:#ddd}
 #panel button[aria-pressed=true]{border-color:#c8a15a;color:#c8a15a}
@@ -143,7 +102,8 @@ dialog>div:first-child>em{display:none}
 #panel .callTile audio{display:none}
 #panel.cinema #viewerList,#panel.cinema #log,#panel.cinema form{display:none}
 @media(max-width:450px){#panel #reactions{width:100%}#panel #callTiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style><style>
+
+
 /* Room layout. One vertical column on phones, two panes in landscape. */
 dialog.screening{--mint:#c8a15a;--line:#27282c;--bg:#0a0908;background:var(--bg);border:0;padding:0;max-width:none;max-height:none;width:min(100vw,1280px);height:min(var(--usable,100dvh),880px);overflow:auto;border-radius:0;isolation:isolate}
 .screening>div:first-child{position:absolute;inset:0 0 auto;z-index:2;pointer-events:none;height:54px;margin:0;padding:0 12px}
@@ -298,8 +258,8 @@ dialog.screening{width:100vw;height:var(--usable,100dvh);margin:0;overflow:hidde
 #panel #hostPlayer:fullscreen video,#panel #hostPlayer.hostWide video{flex:1;height:0;min-height:0;max-height:none;aspect-ratio:auto}
 @media(min-width:930px),(orientation:landscape) and (min-width:540px){#panel #hostPlayer{flex:1;min-height:0}#panel #hostPlayer video{flex:1;height:0;min-height:0;max-height:none;aspect-ratio:auto}}
 @media(max-width:540px){#panel #hostMedia>div{flex-wrap:wrap}#panel #hostMedia label{flex-basis:100%}#panel .hostControls{padding:5px 8px}#panel .playerActions{gap:3px}#panel .playerActions button{padding:0 5px}#panel #hostPlayer video{max-height:35dvh}#panel #hostMedia{max-height:26dvh}}
-</style>
-<style>
+
+
 dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
 .screening #heading{font:19px Georgia,serif}
 #panel button,#panel .meta button,#panel .callBar button,#panel #discussion form button,#panel #discussion form input,#panel .jump #when{border-radius:4px}
@@ -312,6 +272,55 @@ dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
 #panel #discussion .callTile,#panel #members{border-radius:4px;background:var(--sur)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
-#roomOpen{margin-top:16px} #panel .dropMovie{grid-column:1/-1} #panel .fileBrowse{flex-shrink:0} #panel #hostZone{margin:16px 0} #panel .playerActions{min-width:0} #panel #hostMedia{background:var(--sur)}
+#panel .dropMovie{grid-column:1/-1} #panel .fileBrowse{flex-shrink:0} #panel #hostZone{margin:16px 0} #panel .playerActions{min-width:0} #panel #hostMedia{background:var(--sur)}
 </style>
-<script src="/calls.js"></script><script src="/auth-sdk.js"></script><script src="/account.js"></script><script src="/app.js"></script><script src="/backgrounds.js"></script></html>
+<link rel="stylesheet" href="/interface.css">
+</head><body>
+<div class="cinema-backdrop" aria-hidden="true">
+  <img class="active" src="/hero.jpg" alt="" fetchpriority="high"><img alt="">
+</div>
+<header class="top">
+  <b class="brand"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <path d="M25 22.5A12 12 0 1 1 25.7 10" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M13 9.8a1 1 0 0 1 1.51-.87l10.15 6.2a1 1 0 0 1 0 1.74l-10.15 6.2A1 1 0 0 1 13 22.2Z" fill="currentColor"/>
+  </svg>AfterHours</b>
+  <button type="button" id="solo"><i data-lucide="play"></i>Play solo</button>
+  <button type="button" id="account" hidden>Sign in</button>
+</header>
+<main class="home">
+  <section id="ongoing" hidden aria-label="Ongoing watch parties">
+    <h2>Still watching</h2><div id="liveRooms"></div>
+  </section>
+  <section class="intro" aria-labelledby="headline">
+    <div class="featured-kicker">Tonight’s pick <span id="pickTitle">Interstellar</span></div>
+    <h1 id="headline">Watch a film together,<br><i>wherever you are.</i></h1>
+    <p class="fine">Bring a movie. Watch in sync with up to four friends over chat, voice or video.</p>
+    <div class="actions">
+      <button type="button" id="roomOpen" disabled><i data-lucide="circle-plus"></i>Create a room</button>
+      <button type="button" id="drop" disabled><i data-lucide="film"></i>Choose or drop a movie</button>
+      <input type="file" id="homeMovie" accept="video/*" hidden>
+      <div id="homeJoin">
+        <i data-lucide="link-2"></i>
+        <input id="homeCode" aria-label="Invite link or room code" placeholder="Paste invite link or code" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go">
+        <button type="button" id="homeGo" disabled>Join<i data-lucide="arrow-right"></i></button>
+      </div>
+    </div>
+  </section>
+  <section class="film-shelf" aria-labelledby="shelfTitle">
+    <div class="shelf-heading">
+      <h2 id="shelfTitle">Movie backdrops</h2>
+      <button id="previous" type="button" aria-label="Previous backdrop"><i data-lucide="chevron-left"></i></button>
+      <button id="backgroundToggle" type="button" aria-label="Pause backgrounds"><i data-lucide="pause"></i></button>
+      <button id="next" type="button" aria-label="Next backdrop"><i data-lucide="chevron-right"></i></button>
+    </div>
+    <div class="film-grid"></div>
+  </section>
+</main>
+<p id="roomNotice" role="status" hidden></p>
+<dialog aria-labelledby="heading"><div><h2 id="heading"></h2><em></em><button type=button aria-label="Close" id="close"><i data-lucide="x"></i></button></div><section id="panel"></section></dialog>
+<dialog id="leaveConfirm" aria-labelledby="leaveTitle" aria-describedby="leaveText">
+<h2 id="leaveTitle">Leave room?</h2><p id="leaveText"></p>
+<div class="leaveActions"><button type="button" id="cancelLeave" autofocus>Cancel</button><button type="button" id="confirmLeave">Leave room</button></div>
+</dialog>
+<script src="/icons.js"></script>
+<script src="/calls.js"></script><script src="/auth-sdk.js"></script><script src="/account.js"></script><script src="/app.js"></script><script src="/backgrounds.js"></script></body></html>

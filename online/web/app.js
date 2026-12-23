@@ -28,7 +28,7 @@ function filePickers(root){
    const button=document.createElement('button');button.type='button';button.className='fileBrowse';
    button.innerHTML='<i data-lucide="'+(big?'film':'folder-open')+'"></i><span></span>';
    button.querySelector('span').textContent=big?'Browse movies':'Browse files';
-   const info=document.createElement('span');info.className='fileInfo';info.textContent=big?'Drop a movie here or browse your device':'No file selected';
+   const info=document.createElement('span');info.className='fileInfo';info.textContent=big?'MP4, M4V or WebM from your device':'No file selected';
    wrap.append(button,info);button.onclick=e=>{e.preventDefault();input.click()};
    input.addEventListener('change',()=>{const f=input.files[0];info.textContent=f?f.name+' · '+(f.size/1048576).toFixed(1)+' MB':'No file selected';button.querySelector('span').textContent=f?'Replace file':big?'Browse movies':'Browse files'});
    if(big){wrap.ondragover=e=>{e.preventDefault();wrap.classList.add('dragging')};wrap.ondragleave=()=>wrap.classList.remove('dragging');wrap.ondrop=e=>{e.preventDefault();wrap.classList.remove('dragging');const f=e.dataTransfer.files[0];if(!f)return;const dt=new DataTransfer();dt.items.add(f);input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))}}
@@ -99,9 +99,9 @@ function play(){
 }
 
 function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
- if(!accounts.guard())return
- const invited=!!(invite||entry.get('join')) && !file
- show('Watch together',
+ if(!accounts.guard({invite,file}))return
+ const invited=!!invite && !file
+ show(invited?'Join room':'Watch together',
    '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
    '<div id="hostZone" hidden><label for="movie">Choose a movie from your device</label>'+
    '<input type="file" id="movie" accept="video/*">'+
@@ -111,7 +111,7 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
    '<p id="status" role="status"></p><p id="note"></p>')
  try{if(accounts.uid)$('#nick').value=localStorage.getItem('nickname:'+accounts.uid)||''}catch{}
  $('#hostZone').hidden=invited
- $('#code').value=invite||entry.get('join')||''
+ $('#code').value=invite||''
  if(file){const dt=new DataTransfer();dt.items.add(file);$('#movie').files=dt.files;$('#movie').dispatchEvent(new Event('change',{bubbles:true}));}
  const mode=$('#mode')
  if(canRelay)mode.add(new Option('Server stream','relay',true,true))
@@ -753,14 +753,23 @@ function watch(ws,room,file,audio){
 const drop=$('#drop'), homeMovie=$('#homeMovie');
 $('#solo').onclick=play;
 $('#roomOpen').onclick=()=>rooms();
-drop.onclick=()=>homeMovie.click();
+drop.onclick=()=>{if(accounts.guard({}))homeMovie.click()};
 homeMovie.onchange=()=>{const file=homeMovie.files[0];if(file)rooms({file});homeMovie.value=''};
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');const file=e.dataTransfer.files[0];if(file)rooms({file})};
-const joinHome=()=>rooms({invite:$('#homeCode').value.trim()||null});
+const joinHome=()=>{
+ const field=$('#homeCode'),invite=field.value.trim().split('#join=').pop().trim()
+ if(!/^[a-f0-9]{32}$/.test(invite)){
+   field.setCustomValidity('Paste a room link or a 32-character invite code.')
+   field.reportValidity()
+   return
+ }
+ rooms({invite})
+};
+$('#homeCode').oninput=e=>e.target.setCustomValidity('');
 $('#homeGo').onclick=joinHome;
-$('#homeCode').onkeydown=e=>{if(e.key==='Enter')joinHome()};
+$('#homeCode').onkeydown=e=>{if(e.key==='Enter')$('#homeGo').click()};
 lucide.createIcons();
 
 function requestClose(){
@@ -784,4 +793,7 @@ panel.addEventListener('click',ev=>{
  if(a==='solo')play()
  if(a==='room')rooms()
 })
-accounts.ready.then(()=>{if(entry.has('join')||entry.has('host'))rooms()})
+accounts.ready.then(callback=>{
+ for(const button of [$('#roomOpen'),$('#homeGo'),drop])button.disabled=false
+ accounts.resume(callback)
+})

@@ -179,6 +179,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut router = Router::new()
         .route("/", get(home))
         .route("/index.html", get(home))
+        .route("/interface.css", get(|| async {
+            ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../web/interface.css"))
+        }))
         .route("/account-config",get(accounts::config))
         .route("/ongoing",get(accounts::dashboard))
         .route("/account.js",get(|| async {script(include_str!("../web/account.js"))}))

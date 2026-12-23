@@ -1,5 +1,7 @@
 """Run against a debug build with a loopback-only Supabase test double."""
 import os, json, subprocess, time, threading, socket
+import base64, hashlib
+from urllib.parse import urlsplit, parse_qs
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright,expect
 from pathlib import Path
@@ -16,10 +18,31 @@ class Stub(BaseHTTPRequestHandler):
  def do_POST(self):
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))) or '{}')
   name=body.get('email','').split('@')[0]
+  if urlsplit(self.path).path=='/auth/v1/signup':
+   self.server.challenge=body['code_challenge']
+   return self.reply(200,self.user(name))
+  if self.path=='/auth/v1/token?grant_type=pkce':
+   digest=hashlib.sha256(body['code_verifier'].encode('ascii')).digest()
+   challenge=base64.urlsafe_b64encode(digest).decode('ascii').rstrip('=')
+   if body.get('auth_code')!='local-code' or self.server.challenge!=challenge:
+    return self.reply(400,dict(message='Invalid flow'))
+   self.server.challenge=None
+   name='oauth'
   self.reply(200,dict(access_token='test-'+name,token_type='bearer',refresh_token='fixture',expires_in=3600,user=self.user(name)))
  def do_GET(self):
+  parts=urlsplit(self.path)
+  if parts.path=='/auth/v1/authorize':
+   query=parse_qs(parts.query)
+   if (query.get('provider')!=['google'] or query.get('redirect_to')!=[url]
+       or query.get('code_challenge_method')!=['s256']):
+    return self.reply(400,dict(message='Unexpected OAuth request'))
+   self.server.challenge=query['code_challenge'][0]
+   self.send_response(302)
+   self.send_header('Location',url+self.server.result)
+   self.end_headers()
+   return
   token=self.headers.get('authorization','')
-  if token not in ['Bearer test-'+n for n in ['host','guest','other','two','three','four']]:return self.reply(401,{})
+  if token not in ['Bearer test-'+n for n in ['host','guest','other','two','three','four','oauth']]:return self.reply(401,{})
   self.reply(200,self.user(token[12:]))
 stub=ThreadingHTTPServer(('127.0.0.1',0),Stub)
 threading.Thread(target=stub.serve_forever,daemon=True).start()
@@ -47,6 +70,59 @@ try:
   assert h.request.get(url+'ongoing').status==401
   h.click('#roomOpen');h.fill('#nick','Sree');h.set_input_files('#movie',str(Path('../Movies/Room-test.webm').resolve()));h.click('#create')
   invite=h.input_value('#invite')
+  # Use the bundled SDK against a local provider. Never navigate to Google.
+  oauth=b.new_page(viewport={'width':360,'height':740},is_mobile=True,has_touch=True)
+  oauth.on('pageerror',lambda e:errors.append(str(e)))
+  oauth.set_default_timeout(5500)
+  oauth.goto(invite)
+  oauth.click('#switchAuth')
+  expect(oauth.locator('#heading')).to_have_text('Create account')
+  oauth.click('#reveal')
+  expect(oauth.locator('#password')).to_have_attribute('type','text')
+  stub.result='#error=access_denied&error_description=cancelled'
+  oauth.click('#googleAuth')
+  expect(oauth.locator('#authMessage')).to_contain_text('cancelled')
+  assert oauth.url==url
+  stub.result='?code=expired'
+  oauth.click('#googleAuth')
+  expect(oauth.locator('#authMessage')).to_contain_text('Sign in again')
+  expect(oauth.locator('#account')).to_have_text('Sign in')
+  assert oauth.url==url
+  stub.result='?code=local-code'
+  oauth.click('#googleAuth')
+  expect(oauth.locator('#account')).to_have_text('Sign out')
+  expect(oauth.locator('#code')).to_have_value(invite.split('#join=')[1])
+  assert oauth.url==url and stub.challenge is None
+  oauth.reload()
+  expect(oauth.locator('#account')).to_have_text('Sign out')
+  oauth.click('#account')
+  expect(oauth.locator('#account')).to_have_text('Sign in')
+  oauth.fill('#homeCode',invite)
+  oauth.click('#homeGo');oauth.click('#googleAuth')
+  expect(oauth.locator('#code')).to_have_value(invite.split('#join=')[1])
+  oauth.fill('#nick','Other')
+  oauth.click('#join')
+  expect(oauth.locator('#count')).to_have_text('2 in the room')
+  oauth.click('#close');oauth.click('#confirmLeave')
+  expect(h.locator('#count')).to_have_text('1 in the room')
+  oauth.click('#account')
+  expect(oauth.locator('#account')).to_have_text('Sign in')
+  oauth.click('#roomOpen');oauth.click('#googleAuth')
+  expect(oauth.locator('#hostZone')).to_be_visible()
+  oauth.close()
+  print('PASS Google PKCE, cancellation, retry, invite URL, pasted invite, hosting and reload')
+  # Confirming an email in a second tab releases the original sign-in sheet.
+  email=b.new_context().new_page()
+  email.goto(invite);email.click('#switchAuth')
+  email.fill('#email','oauth@example.org');email.fill('#password','fixture-password')
+  email.click('#submitAuth')
+  expect(email.locator('#authMessage')).to_contain_text('Check your inbox')
+  verified=email.context.new_page()
+  verified.goto(url+'?code=local-code')
+  expect(verified.locator('#account')).to_have_text('Sign out')
+  expect(email.locator('#code')).to_have_value(invite.split('#join=')[1])
+  email.context.close()
+  print('PASS email signup and cross-tab confirmation')
   def join(n):
    p=login(n,invite);p.fill('#nick',n);p.click('#join');p.wait_for_selector('#count');return p
   g=join('guest')
@@ -55,6 +131,17 @@ try:
   print('PASS account isolation')
   for p in (h,g):
    p.click('#callJoin');expect(p.locator('#callJoin')).to_have_text('Leave call')
+  for width,height in [(320,568),(360,640),(390,844),(568,320),(844,390)]:
+   h.set_viewport_size(dict(width=width,height=height))
+   h.wait_for_function('''() => document.querySelector("dialog").clientHeight===innerHeight''')
+   assert h.evaluate('''() => {
+      const d=document.querySelector('dialog'),field=d.querySelector('form input').getBoundingClientRect()
+      const send=d.querySelector('form button').getBoundingClientRect()
+      return d.scrollWidth<=innerWidth && send.bottom<=innerHeight && send.top===field.top &&
+             d.querySelector('#hostPlayer video').clientHeight>60
+   }'''),(width,height)
+  h.set_viewport_size(dict(width=390,height=845))
+  print('PASS phone portrait and landscape room layout')
   g.context.set_offline(True)
   g.evaluate("window.testSocket.close()")
   expect(g.locator('#panel')).not_to_be_visible()

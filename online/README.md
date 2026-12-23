@@ -4,7 +4,18 @@ Use a separate Render Web Service for testing. Select auth-rejoin, Docker, root 
 
 Create a Supabase project and enable Email/Password and email confirmation. In Auth URL Configuration use the new Render address as Site URL. Set SUPABASE_URL to the project URL (https://PROJECT.supabase.co) and SUPABASE_PUBLISHABLE_KEY to its sb_publishable_ key on Render. Both are public values. Never supply service role credentials. No tables or SQL needed. Configure SMTP for delivery to friends if your project's default mail service restricts recipients.
 
-Open an invite, sign up, confirm your email, then sign in on the original invite tab. On a different device, sign in to the same account to see active rooms you previously entered. Rejoin call enters as a listener. You can enable devices manually. A transferred session disconnects the old device. Display names are nicknames, not verified identities.
+### Google sign-up and sign-in
+
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), configure the app name, support contact and audience. Create a **Web application** OAuth client. For a testing audience, add your testers if prompted.
+2. Set **Authorized JavaScript origins** to the deployed AfterHours origin (for example `https://your-app.onrender.com`). Set **Authorized redirect URIs** to the callback shown under Supabase Authentication → Sign In / Providers → Google, normally `https://PROJECT.supabase.co/auth/v1/callback`.
+3. Enable the Google provider in Supabase. Paste the client ID and secret there and save. Keep the secret out of the repository, browser and client configuration. Under URL Configuration, allow the exact deployed homepage including its trailing slash.
+4. Open an invite in a private browser window. Choose **Continue with Google** and finish in the same browser. Confirm the room form has the invite prefilled. The code exchange uses PKCE. The tab remembers only the intended action or invitation for the redirect. Select movie files after returning from Google.
+
+The client uses the existing Supabase configuration. See [Supabase's Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) for provider details. Run `python tests/homepage.py` and `python tests/rejoin.py` after a debug build for local checks. These tests simulate the provider and do not exercise live credentials.
+
+### Accounts and rooms
+
+For email registration, open the confirmation link in the same browser. If you confirmed on another device, return to the invite and sign in with your password. On a different device, sign in to the same account to see active rooms you previously entered. Rejoin call enters as a listener. You can enable devices manually. A transferred session disconnects the old device. Display names are nicknames, not verified identities.
 
 The host laptop must stay online. Ending or losing the host session, server restart, or deployment clears the room and links. Guests who leave deliberately can also rejoin while a room lasts. One server process keeps membership in memory. The dashboard refreshes on reconnect, on return and every 30 seconds while visible. An invite is still required for first entry. The auth-free local preview is available only when no auth variables or PUBLIC_ORIGIN are set.
 
