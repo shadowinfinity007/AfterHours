@@ -1,0 +1,21 @@
+.playerHUD:has(.openQueue:not([hidden])) .playerTop{right:115px}
+dialog .playerHUD button.openQueue{position:absolute;top:var(--inset);right:var(--inset);height:34px;width:auto;padding:0 13px;border:1px solid #ffffff38;background:#17181ad9;color:#fff;backdrop-filter:blur(8px);border-radius:24px;font:600 13px Arial}
+.playerHUD.sleep .openQueue{pointer-events:none}
+.nextCountdown{position:absolute;bottom:21%;left:50%;transform:translateX(-50%);max-width:85%;z-index:4;background:#111318f2;border:1px solid #fff2;border-radius:10px;padding:8px 12px;font:14px Arial;color:white;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
+dialog.queueSheet{position:fixed;inset:0;margin:auto;padding:22px;width:min(92vw,445px);max-height:88dvh;overflow:auto;color:#f6f6fa;border:1px solid #ffffff21;border-radius:21px;background:linear-gradient(150deg,#212329,#111216 52%);box-shadow:0 24px 90px #000b}
+.queueSheet::backdrop{background:#030407bd;backdrop-filter:blur(6px)}
+.queueHead,.queueRow{display:flex;align-items:center;gap:10px}
+.queueHead{justify-content:space-between}
+.queueHead h2{margin:0;font:30px Georgia;letter-spacing:-.7px}
+.queueSheet p{font:14px/1.45 Arial;color:#c6c8d2;overflow-wrap:anywhere;margin:10px 0 16px}
+.picks{max-height:50dvh;overflow:auto}
+.queueRow{padding:12px 0;border-top:1px solid #ffffff18;gap:8px}
+.queueArt{background:#272a32;color:#bec1cd;display:grid;place-items:center;font:17px Georgia;border-radius:6px;overflow:hidden;width:42px;height:63px;flex:none}
+.queueArt img{width:100%;height:100%;object-fit:cover}
+.queueName{flex:1;min-width:0}
+.queueName strong{display:block;overflow-wrap:anywhere;border:none;font:600 15px/1.3 Arial;padding:0}
+dialog.queueSheet button{font:600 13px Arial;color:#eceef4;background:#ffffff0d;justify-content:center;border-radius:10px;height:36px;padding:0 10px;border:1px solid #ffffff1c}
+dialog.queueSheet button.vote{height:30px;margin-top:6px;border-radius:22px}
+dialog.queueSheet button[aria-pressed=true],dialog.queueSheet .playPick,dialog.queueSheet .queueFooter button{color:#121318;background:#f2f3f6}
+dialog.queueSheet .queueFooter button{height:43px;width:100%;margin-top:12px;font-size:15px}
+@container(max-width:400px){dialog .playerHUD button.openQueue{font-size:11px;height:29px;top:7px;padding:0 10px}}

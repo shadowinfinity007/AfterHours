@@ -119,7 +119,7 @@ function rooms(selected){
      if(ended)return
      ended=true;ws.readyState=3;clearTimeout(deadline)
      clearTimeout(retryTimer);clearTimeout(handshake);clearInterval(pulse)
-     tickets.clear()
+     ws.queue?.dispose();tickets.clear()
      for(const link of guest?[channel]:links.values()){
        try{if(link?.open)link.send({kind:guest?'leave':'ended'})}catch{}
      }
@@ -130,6 +130,7 @@ function rooms(selected){
    }}
    if(!guest)ws.changeMovie=(next,libraryItem)=>{
      if(ended)return
+     ws.queue.changed(next)
      file=next;demo=false
      clock={kind:'paused',time:0,rate:1,value:true}
      for(const person of people.values())person.copy=false
@@ -141,6 +142,11 @@ function rooms(selected){
      for(const id of links.keys())deliver({kind:'guest',id})
    }
 
+   if(!guest)ws.queue=screeningQueue(people,to,(next,item)=>{
+     if(ended)return
+     ws.changeMovie(next,item)
+     ws.startNext()
+   })
    pendingSocket=ws
    function fail(msg){
      if(ended)return
@@ -165,7 +171,16 @@ function rooms(selected){
      const p=people.get(id)
      if(!p||!m)return
      switch(m.kind){
+      case 'vote':{
+       const now=performance.now()
+       if(p.votedAt===undefined||now-p.votedAt>200){
+         Object.defineProperty(p,'votedAt',{value:now,configurable:true})
+         ws.queue.vote(id,m.id)
+       }
+       return
+      }
       case 'ping':if(Number.isFinite(m.sent))to(id,{kind:'pong',sent:m.sent});return
+      case 'movie_finished':if(p.host)all({kind:'movie_finished'});return
       case 'paused':if(p.host){clock=m;all(m)}return
       case 'chat':if(typeof m.text==='string'&&m.text.trim())all({kind:'chat',name:p.name,text:m.text.slice(0,300)});return
       case 'reaction':if(['😂','❤️','😮','👏','🔥'].includes(m.emoji))all({kind:'reaction',name:p.name,emoji:m.emoji});return
@@ -269,14 +284,14 @@ function rooms(selected){
          return
        }
        if(m.kind==='new_movie')revision=m.revision
-       if(['members','chat','reaction','new_movie','paused','signal','call_joined','call_signal','end'].includes(m.kind))deliver(m)
+       if(['members','chat','reaction','ballot','movie_finished','new_movie','paused','signal','call_joined','call_signal','end'].includes(m.kind))deliver(m)
      })
    }
    function announce(id){
      const p=people.get(id),pass=tickets.get(id)
      to(id,{kind:'welcome',title:file.name,copy:p.copy,ticket:pass.key,revision})
      if(ws.clock)ws.clock();else to(id,clock)
-     roster()
+     roster();ws.queue.publish(id)
      if(!p.copy)deliver({kind:'guest',id})
    }
    peer.on('open',()=>{
@@ -337,7 +352,7 @@ function rooms(selected){
          return
        }
        if(links.get(id)!==c)return
-       if(m?.kind==='leave'){tickets.delete(id);leave();closeLink(c);return}
+       if(m?.kind==='leave'){tickets.delete(id);ws.queue.forget(id);leave();closeLink(c);return}
        if(Date.now()-last>1000){last=Date.now();budget=80}
        if(--budget>=0)route(id,m)
      })
@@ -347,10 +362,10 @@ function rooms(selected){
        const pass=tickets.get(id)
        if(pass){
          pass.expires=Date.now()+75000
-         setTimeout(()=>{if(pass.expires<=Date.now()&&tickets.get(id)===pass)tickets.delete(id)},75100)
+         setTimeout(()=>{if(pass.expires<=Date.now()&&tickets.get(id)===pass){tickets.delete(id);ws.queue.forget(id)}},75100)
        }
        links.delete(id);people.delete(id)
-       if(!ended){deliver({kind:'left',id});roster()}
+       if(!ended){deliver({kind:'left',id});roster();ws.queue.publish()}
      }
      c.on('close',leave);c.on('error',leave)
    })
@@ -366,7 +381,7 @@ function openSession(ws,room,file,film,audio){
  let relay=room.relay
  const line=m=>m.name+' · '+m.text
  const state={title:room.title,relay:room.calls,people:[],messages:room.history.map(line),reactions:[]}
- let alerts
+ let alerts,queueUI
  let active=true,v,status,render,shared,chain=Promise.resolve(),retry,beat,callJoin
  let last=performance.now(),nextReaction=0
  const failures=new Map()
@@ -501,7 +516,7 @@ function openSession(ws,room,file,film,audio){
  }
  function stop(){
    if(!active)return
-   active=false;alerts?.dispose();clearInterval(beat);if(room.url?.startsWith('blob:'))URL.revokeObjectURL(room.url)
+   active=false;queueUI?.dispose();alerts?.dispose();clearInterval(beat);if(room.url?.startsWith('blob:'))URL.revokeObjectURL(room.url)
    for(const id of peers.keys())drop(id)
    shared?.stop();audio?.close().catch(()=>{})
    ws.close();v.pause();v.disposeTracks?.();v.srcObject=null;v.removeAttribute("src");v.load()
@@ -517,7 +532,7 @@ function openSession(ws,room,file,film,audio){
  function replaceSource(title,next,libraryItem){
    if(!active)return
    if(owner){finishPlayback?.();finishPlayback=null}
-   v.playerReset?.()
+   queueUI.hide();v.playerReset?.()
    v.pause()
    waiting.clear();failures.clear()
    for(const id of peers.keys())drop(id)
@@ -555,6 +570,8 @@ function openSession(ws,room,file,film,audio){
     case 'interrupted':
      if(!owner)v.pause()
      return
+    case 'ballot':queueUI.update(m);return
+    case 'movie_finished':queueUI.finish();return
     case 'new_movie':
      if(!owner)replaceSource(String(m.title).slice(0,150))
      return
@@ -580,6 +597,7 @@ function openSession(ws,room,file,film,audio){
    const box=owner?element('section'):null
    if(box)box.id='requests'
    alerts=roomAlerts(modal,room.viewer,box)
+   queueUI=queueView(v,ws.queue,send,alerts)
    retry=element('button','','Retry movie');retry.hidden=true
    status.after(retry)
    retry.onclick=()=>{retry.hidden=true;if(relay)v.load();else send({kind:'retry'})}
@@ -622,6 +640,11 @@ function openSession(ws,room,file,film,audio){
    })
    if(!owner)$('#closeDialog').before(minimize)
    if(owner){
+     ws.startNext=()=>{
+       returnRoom?.()
+       v.play().catch(()=>{if(active)problem('Movie ready. Press play to start.')})
+     }
+     v.addEventListener('ended',()=>{if(active)send({kind:'movie_finished'})})
      ws.localMovie=(next,item)=>replaceSource(next.name,next,item)
      const change=element('button','','Change movie')
      change.id='changeMovie'

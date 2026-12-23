@@ -31,3 +31,9 @@ On /host choose Movie info to enable automatic matching per browser profile. Lib
 Use Fix match or Find movie info in film details for manual searches. Use local details removes a match and skips future automatic matching for that file. The browser stores results including artwork URLs, not offline image files. Stopping new searches retains saved matches. A matching local poster such as Film.jpg or landscape Film-backdrop.jpg has priority for Film.mp4. Open the folder again after a refresh.
 
 Run node tests/metadata.cjs to check title parsing and matching. A static local HTTP server can show the UI but online searches need the deployed Vercel function.
+
+### Up next
+
+In a file screening, open **Up next** in the player controls and choose **Add movie**. Guests see the queue once it contains a movie. Each person can change or withdraw one vote. The host chooses **Play** and has five seconds to cancel. Queued files stay on the host device until playback and the queue lasts for the session.
+
+After building, run `TEST_QUEUE=1 python tests/reconnect.py` to exercise the queue with four browser tabs and simulated signaling.

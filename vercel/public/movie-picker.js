@@ -1,5 +1,5 @@
 // A second dialog keeps the room's media and data connections alive while browsing.
-function pickNextMovie(current,alerts,apply){
+function pickNextMovie(current,alerts,apply,parent=null){
  const sheet=element('dialog','moviePicker')
  sheet.setAttribute('aria-labelledby','pickerTitle')
  sheet.innerHTML=`<div class="pickTop"><button class="goBack">‹ &nbsp; Back to room</button><small>HOST</small></div>
@@ -10,7 +10,14 @@ function pickNextMovie(current,alerts,apply){
  <section class="pickPreview" hidden><span></span><p role="status"></p></section>
  <section class="pickActions"><p>The new movie starts paused for everyone. Guests using local sync will switch to your stream.</p>
  <button class="applyMovie" disabled>Switch movie <i data-lucide="arrow-right"></i></button></section>`
- document.body.append(sheet)
+ if(parent){
+   sheet.classList.add('addingMovie')
+   sheet.querySelector('.goBack').textContent='‹  Back to queue'
+   sheet.querySelector('h2').textContent='Add to queue'
+   sheet.querySelector('.pickActions p').textContent='Guests see only the title, year and available poster for each pick.'
+   sheet.querySelector('.applyMovie').textContent='Add to queue'
+ }
+ ;(document.fullscreenElement||document.body).append(sheet)
  const find=s=>sheet.querySelector(s),search=find('[type=search]'),rows=find('.filmRows')
  const submit=find('.applyMovie'),preview=find('.pickPreview')
  find('strong').textContent=current
@@ -63,7 +70,7 @@ function pickNextMovie(current,alerts,apply){
    sheet.close()
    apply(selected.file,selected.film)
  }
- sheet.onclose=()=>{release();if(modal.open)alerts.move(modal);sheet.remove()}
+ sheet.onclose=()=>{release();if(modal.open)alerts.move(parent?.open?parent:modal);sheet.remove()}
  lucide.createIcons()
  sheet.showModal()
  alerts.move(sheet)

@@ -64,6 +64,34 @@ window.Peer=class{
  destroy(){bus.close()}
 }
 """
+def check_queue(h,guests,url):
+    h.set_viewport_size({'width':360,'height':730})
+    h.click('.openQueue')
+    for name in ['Dune (2021).webm','Moon (2009).webm']:
+        h.click('.queueFooter button')
+        h.set_input_files('.moviePicker input[type=file]',dict(name=name,mimeType='video/webm',buffer=Path('dist/Room-test.webm').read_bytes()))
+        h.click('.applyMovie')
+    g=guests[0]
+    g.click('.openQueue')
+    assert not g.locator('.playPick').count()
+    g.click('.vote')
+    h.wait_for_selector('.vote:text("1")')
+    g.wait_for_timeout(270)
+    g.locator('.vote').last.click()
+    h.wait_for_function("document.querySelectorAll('.vote')[1].textContent.includes('1')")
+    assert h.locator('.vote').first.inner_text()=='Vote · 0'
+    h.click('.playPick')
+    g.wait_for_selector('.queueSheet p:text("starts in")')
+    h.click('.queueFooter button')
+    g.wait_for_selector('.vote:enabled')
+    h.locator('.playPick').last.click()
+    h.wait_for_function("document.querySelector('#file').textContent==='Moon (2009).webm'",timeout=8000)
+    for guest in guests:
+        guest.wait_for_function("document.querySelector('#heading').textContent==='Moon (2009).webm'")
+        assert not guest.locator('.queueSheet').count()
+    assert h.locator('#people>div').count()==4 and h.input_value('#invite')==url
+    h.wait_for_function("document.querySelector('video').currentTime>0.1")
+
 server=ThreadingHTTPServer(('127.0.0.1',0),partial(Site,directory='dist'))
 threading.Thread(target=server.serve_forever,daemon=True).start()
 base=f'http://127.0.0.1:{server.server_port}'
@@ -96,6 +124,13 @@ with sync_playwright() as pw:
     for g in guests:
         assert g.locator('.timeline').is_disabled()
         assert g.locator('[data-act=next]').count()==0
+    if os.environ.get('TEST_QUEUE'):
+        check_queue(h,guests,url)
+        assert not errors, errors
+        print('Four tabs passed voting, countdown cancellation and playback switch')
+        browser.close()
+        server.shutdown()
+        raise SystemExit(0)
     h.click('[data-act=play]')
     for g in guests:
         g.wait_for_function("document.querySelector('video').currentTime>.2")
