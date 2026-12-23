@@ -1,0 +1,26 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
+const lib={}
+vm.runInNewContext(fs.readFileSync('public/stability.js','utf8'),lib)
+const tune=lib.movieRate(850000)
+assert.equal(tune(),850000)
+const poor={rtt:.8,loss:.07,available:350000}
+const good={rtt:.04,loss:.001,available:3000000}
+assert.equal(tune(poor),850000)
+assert.equal(tune(poor),600000)
+for(let i=0;i<4;i++)assert.equal(tune(good),600000)
+assert.equal(tune(good),850000)
+for(let i=0;i<25;i++)tune(poor)
+assert.equal(tune(),220000)
+for(let i=0;i<50;i++)tune(good)
+assert.equal(tune(),850000)
+const v={currentTime:10,playbackRate:1}
+lib.syncMovie(v,10.3,1,false,false)
+assert.equal(v.currentTime,10)
+assert.equal(v.playbackRate,1.045)
+lib.syncMovie(v,10.05,1,false,false)
+assert.equal(v.playbackRate,1)
+lib.syncMovie(v,56,1,false,false)
+assert.equal(v.currentTime,56)
+lib.syncMovie(v,56.3,1,true,false)
+assert.equal(v.currentTime,56.3)
+console.log('Rate and playback correction passed')

@@ -117,7 +117,13 @@ function rooms(selected){
    let clock={kind:'paused',time:0,rate:1,value:true}
    const ws={readyState:1,close(){
      if(ended)return
-     ended=true;ws.readyState=3;clearTimeout(deadline);peer.destroy()
+     ended=true;ws.readyState=3;clearTimeout(deadline)
+     clearTimeout(retryTimer);clearTimeout(handshake);clearInterval(pulse)
+     tickets.clear()
+     for(const link of guest?[channel]:links.values()){
+       try{if(link?.open)link.send({kind:guest?'leave':'ended'})}catch{}
+     }
+     setTimeout(()=>peer.destroy(),120)
    },send(raw){
      const m=JSON.parse(raw)
      if(guest){if(channel?.open)channel.send(m)}else route(me,m)
@@ -127,7 +133,7 @@ function rooms(selected){
      file=next;demo=false
      clock={kind:'paused',time:0,rate:1,value:true}
      for(const person of people.values())person.copy=false
-     const update={kind:'new_movie',title:next.name}
+     const update={kind:'new_movie',title:next.name,revision:++revision}
      // Files and object URLs belong only to this browser.
      ws.localMovie(next,libraryItem)
      for(const id of links.keys())to(id,update)
@@ -138,7 +144,13 @@ function rooms(selected){
    pendingSocket=ws
    function fail(msg){
      if(ended)return
-     if(started){ws.onclose();return}
+     if(started){
+       ws.onclose()
+       if(guest)modal.addEventListener('close',()=>{
+         if(modal.classList.contains('invited'))$('#status').textContent=msg
+       },{once:true})
+       return
+     }
      ws.close();btn.disabled=false;note.textContent=msg;if(guest)$('#inviteField').hidden=false
    }
    const deadline=setTimeout(()=>fail('Connection timed out. Check the invite or try another network.'),60000)
@@ -153,6 +165,7 @@ function rooms(selected){
      const p=people.get(id)
      if(!p||!m)return
      switch(m.kind){
+      case 'ping':if(Number.isFinite(m.sent))to(id,{kind:'pong',sent:m.sent});return
       case 'paused':if(p.host){clock=m;all(m)}return
       case 'chat':if(typeof m.text==='string'&&m.text.trim())all({kind:'chat',name:p.name,text:m.text.slice(0,300)});return
       case 'reaction':if(['😂','❤️','😮','👏','🔥'].includes(m.emoji))all({kind:'reaction',name:p.name,emoji:m.emoji});return
@@ -183,40 +196,113 @@ function rooms(selected){
      if(!guest)roster()
    }
    peer.on('error',err=>{
+     if(ended)return
      if(!started)fail('Could not connect. Check the room link and network, then retry.')
      else if(!guest&&peer.disconnected)$('#status').textContent='Invite service offline. Reconnecting…'
    })
    peer.on('disconnected',()=>{if(!ended&&!peer.destroyed)setTimeout(()=>{if(!ended&&peer.disconnected)peer.reconnect()},2000)})
-   peer.on('open',()=>{
-     if(started||channel||ended)return
-     if(!guest){start(file.name,false);return}
-     channel=peer.connect(host,{reliable:true,metadata:{name,size:file?.size||0}})
-     channel.on('open',()=>note.textContent='Waiting for host approval…')
-     channel.on('error',()=>fail('Could not reach the host.'))
-     channel.on('close',()=>fail('Room closed or request declined.'))
-     channel.on('data',m=>{
-       if(ended)return
-       if(!started){
-         if(m.kind==='denied')return fail(m.reason)
-         if(m.kind==='welcome')start(String(m.title).slice(0,150),!!m.copy)
-       }else if(['members','chat','reaction','new_movie','paused','signal','call_joined','call_signal','end'].includes(m.kind))deliver(m)
+   // Resume credentials stay in the approved tab. Never put them in the invite or roster.
+   const tickets=new Map()
+   let ticket,revision=0,attempt=0,retryTimer,handshake,pulse,lastReply=0,offlineSince=0
+   function closeLink(link){try{link?.close()}catch{}}
+   function roomStatus(text){if(started&&!ended&&$('#status'))$('#status').textContent=text}
+   function recover(link){
+     if(ended||channel!==link)return
+     channel=null;clearTimeout(handshake);clearInterval(pulse);closeLink(link)
+     if(!started||!ticket)return fail('Could not reach the host. Check the invite and retry.')
+     ws.readyState=0
+     deliver({kind:'interrupted'})
+     offlineSince ||= Date.now()
+     if(attempt>=5||Date.now()-offlineSince>60000)return fail('Could not reconnect.')
+     const delay=Math.min(800*2**attempt,6000)
+     roomStatus('Connection lost. Reconnecting… '+(++attempt)+'/5')
+     clearTimeout(retryTimer)
+     retryTimer=setTimeout(()=>connectGuest(true),delay)
+   }
+   function connectGuest(resume){
+     if(ended||channel)return
+     if(peer.disconnected||peer.destroyed)return recover(null)
+     let link
+     try{link=peer.connect(host,{reliable:true,metadata:resume?{resume:true}:{name,size:file?.size||0}})}
+     catch{return recover(null)}
+     if(!link)return recover(null)
+     channel=link
+     if(resume)handshake=setTimeout(()=>recover(link),8500)
+     link.on('open',()=>{
+       if(channel!==link||ended)return
+       if(resume)link.send({kind:'resume',ticket})
+       else note.textContent='Waiting for host approval…'
      })
+     link.on('error',()=>recover(link))
+     link.on('close',()=>recover(link))
+     link.on('data',m=>{
+       if(ended||channel!==link||!m)return
+       if(m.kind==='denied')return fail(m.reason)
+       if(m.kind==='ended')return fail('Host ended the room.')
+       if(m.kind==='welcome'){
+         clearTimeout(handshake);clearInterval(pulse)
+         ws.readyState=1;attempt=offlineSince=0
+         ticket=m.ticket
+         if(!started)start(String(m.title).slice(0,150),!!m.copy)
+         else{
+           if(revision!==m.revision)deliver({kind:'new_movie',title:m.title})
+           roomStatus('Reconnected. Playback follows the host.')
+         }
+         revision=m.revision
+         lastReply=performance.now()
+         let checked=lastReply
+         if(ticket)pulse=setInterval(()=>{
+           if(ended||link!==channel)return
+           const now=performance.now()
+           // A suspended background tab gets a fresh probe before reconnecting.
+           if(now-checked>12000)lastReply=now
+           checked=now
+           if(!link.open||now-lastReply>18000)return recover(link)
+           link.send({kind:'ping',sent:now})
+         },3500)
+         return
+       }
+       if(!started||ws.readyState!==1)return
+       if(m.kind==='pong'){
+         lastReply=performance.now()
+         ws.latency=Math.max(0,Math.min(0.5,(lastReply-m.sent)/2000))
+         return
+       }
+       if(m.kind==='new_movie')revision=m.revision
+       if(['members','chat','reaction','new_movie','paused','signal','call_joined','call_signal','end'].includes(m.kind))deliver(m)
+     })
+   }
+   function announce(id){
+     const p=people.get(id),pass=tickets.get(id)
+     to(id,{kind:'welcome',title:file.name,copy:p.copy,ticket:pass.key,revision})
+     if(ws.clock)ws.clock();else to(id,clock)
+     roster()
+     if(!p.copy)deliver({kind:'guest',id})
+   }
+   peer.on('open',()=>{
+     if(ended)return
+     if(started){if(!guest)roomStatus('Invite service connected.');return}
+     if(!guest){start(file.name,false);return}
+     connectGuest(false)
    })
    peer.on('connection',c=>{
-     if(!/^[a-f0-9-]{36}$/.test(c.peer)||guest||!started||requests.size>=6||people.has(c.peer)||requests.has(c.peer)){c.close();return}
+     const resuming=c.metadata?.resume===true
+     if(!/^[a-f0-9-]{36}$/.test(c.peer)||guest||!started||requests.size>=6||(!resuming&&people.has(c.peer))||requests.has(c.peer)){c.close();return}
      const id=c.peer,nick=String(c.metadata?.name||'Guest').trim().slice(0,24)
      const requestedFile=file
      requests.add(id)
      const box=$('#requests')
      const row=element('div'),accept=element('button','','Admit'),decline=element('button','','Decline')
-     function dismiss(){row.remove();requests.delete(id);clearTimeout(limit)}
+     let pending=true
+     function dismiss(){if(pending){pending=false;row.remove();requests.delete(id);clearTimeout(limit)}}
      function deny(reason){
        dismiss()
        if(c.open)c.send({kind:'denied',reason})
        setTimeout(()=>c.close(),350)
      }
-     const limit=setTimeout(()=>deny('Request timed out.'),55000)
+     const limit=setTimeout(()=>deny('Request timed out.'),resuming?7000:55000)
      c.on('open',()=>{
+       if(resuming||!pending)return
        if(demo&&c.metadata?.size)return deny('Clear the file selection to join the demo.')
        if(!demo&&c.metadata?.size&&!allowCopy)return deny('This server streams from the host. Rejoin without a file.')
        if(!demo&&c.metadata?.size&&c.metadata.size!==file.size)return deny('Different file size. Select the same copy or clear the file to stream.')
@@ -230,19 +316,39 @@ function rooms(selected){
        if(people.size>=4)return deny('Room is full.')
        dismiss()
        const copy=demo||(allowCopy&&c.metadata?.size===file.size)
-       people.set(id,{id,name:nick,host:false,copy});links.set(id,c)
-       to(id,{kind:'welcome',title:file.name,copy});to(id,clock);roster()
-       if(!copy)deliver({kind:'guest',id})
+       const person={id,name:nick,host:false,copy}
+       tickets.set(id,{key:crypto.randomUUID(),person,revision,expires:Infinity})
+       people.set(id,person);links.set(id,c);announce(id)
      }
      let budget=80,last=Date.now()
      c.on('data',m=>{
+       if(ended)return
+       if(resuming&&pending){
+         const pass=tickets.get(id)
+         if(!pass||pass.expires<Date.now()||m?.kind!=='resume'||m.ticket!==pass.key)
+           return deny('Please request admission again.')
+         if(!people.has(id)&&people.size>=4)return deny('Room is full.')
+         dismiss()
+         const old=links.get(id)
+         if(pass.revision!==revision)pass.person.copy=false
+         pass.expires=Infinity
+         people.set(id,pass.person);links.set(id,c)
+         closeLink(old);announce(id)
+         return
+       }
        if(links.get(id)!==c)return
+       if(m?.kind==='leave'){tickets.delete(id);leave();closeLink(c);return}
        if(Date.now()-last>1000){last=Date.now();budget=80}
        if(--budget>=0)route(id,m)
      })
      const leave=()=>{
        dismiss()
        if(links.get(id)!==c)return
+       const pass=tickets.get(id)
+       if(pass){
+         pass.expires=Date.now()+75000
+         setTimeout(()=>{if(pass.expires<=Date.now()&&tickets.get(id)===pass)tickets.delete(id)},75100)
+       }
        links.delete(id);people.delete(id)
        if(!ended){deliver({kind:'left',id});roster()}
      }
@@ -263,6 +369,7 @@ function openSession(ws,room,file,film,audio){
  let alerts
  let active=true,v,status,render,shared,chain=Promise.resolve(),retry,beat,callJoin
  let last=performance.now(),nextReaction=0
+ const failures=new Map()
  const peers=new Map(),waiting=new Set(),signals=new Map(),packets=new Map()
  const send=m=>{
    if(!active||ws.readyState!==1)return false
@@ -270,12 +377,12 @@ function openSession(ws,room,file,film,audio){
  }
  function problem(text){if(!active)return;status.textContent=text;if(!owner)retry.hidden=false}
  function follow(){
-   if(owner||!active||returnRoom||v.switchingTrack)return
+   if(owner||!active||returnRoom||ws.readyState!==1||v.switchingTrack)return
    if(relay){
      if(!v.readyState)return
-     const pos=room.time+(room.paused?0:Math.min(2,(performance.now()-last)/1000)*room.rate)
-     if(Math.abs(v.currentTime-pos)>(room.paused?.15:.8))v.currentTime=pos
-     v.playbackRate=room.rate
+     const pos=room.time+(room.paused?0:Math.min(2,(performance.now()-last)/1000+(ws.latency||0))*room.rate)
+     syncMovie(v,pos,room.rate,room.paused,room.seek)
+     room.seek=false
    }else if(!v.srcObject)return
    if(room.paused)v.pause()
    else if(v.paused)v.play().catch(()=>{if(!room.paused)problem('Tap play to start the movie.')})
@@ -283,7 +390,7 @@ function openSession(ws,room,file,film,audio){
  function drop(id){
    waiting.delete(id)
    const p=peers.get(id)
-   if(p){peers.delete(id);clearTimeout(p.timeout);p.pc.close()}
+   if(p){peers.delete(id);clearTimeout(p.timeout);clearTimeout(p.repair);clearTimeout(p.stable);p.untune?.();p.pc.close()}
  }
  function peer(id,session){
    drop(id)
@@ -294,26 +401,33 @@ function openSession(ws,room,file,film,audio){
    const signal=payload=>current()&&send({kind:'signal',to:id,payload:{...payload,session}})
    s.signal=signal
    pc.onicecandidate=e=>{if(e.candidate)signal({type:'candidate',candidate:e.candidate.toJSON()})}
+   function repair(){
+     if(!current()||pc.connectionState==='connected'||s.repair)return
+     if(!owner){problem('Movie interrupted. Waiting for the host to reconnect video.');return}
+     clearTimeout(s.stable);clearTimeout(s.timeout)
+     const count=failures.get(id)||0
+     if(count>=3){problem('Video could not reconnect. Ask the guest to tap Retry movie.');return}
+     s.repair=setTimeout(()=>{
+       if(!current()||pc.connectionState==='connected')return
+       failures.set(id,count+1)
+       schedule({kind:'guest',id})
+     },pc.connectionState==='disconnected'?4000:1000*(count+1))
+   }
    pc.onconnectionstatechange=()=>{
      if(!current())return
      if(pc.connectionState==='connected'){
-       clearTimeout(s.timeout);retry.hidden=true
-       if(owner){
-         const tx=pc.getSenders().find(t=>t.track?.kind==='video')
-         if(tx){
-           const opt=tx.getParameters()
-           if(opt.encodings?.length){
-             Object.assign(opt.encodings[0],{maxBitrate:room.bitrate,maxFramerate:24,scaleResolutionDownBy:Math.max(1,v.videoHeight/(room.bitrate<500000?360:room.bitrate<1000000?540:720))})
-             tx.setParameters(opt).catch(()=>{status.textContent='Browser is using automatic quality.'})
-           }
-         }
-       }
+       clearTimeout(s.timeout);clearTimeout(s.repair);s.repair=null;retry.hidden=true
+       clearTimeout(s.stable);s.stable=setTimeout(()=>failures.delete(id),12000)
+       if(owner&&!s.untune)s.untune=tuneMovie(pc,v,room.bitrate,current,rate=>{
+         const person=state.people.find(p=>p.id===id)
+         if(person&&rate&&rate<room.bitrate)status.textContent='Adjusting video for '+person.name+' · '+Math.round(rate/1000)+' kbps'
+         else if(person&&rate)status.textContent='Streaming to '+person.name+' · up to '+Math.round(rate/1000)+' kbps'
+       })
        status.textContent=owner?'You control the movie. Keep this tab open.':'The host controls playback.'
      }
-     if(pc.connectionState==='failed'||pc.connectionState==='disconnected')
-       problem(owner?'A viewer lost their video connection.':'Movie connection interrupted. You can still chat.')
+     if(pc.connectionState==='failed'||pc.connectionState==='disconnected')repair()
    }
-   s.timeout=setTimeout(()=>{if(current()&&pc.connectionState!=='connected')problem('Video did not connect. Retry or check your network. Chat is still open.')},18000)
+   s.timeout=setTimeout(repair,15000)
    if(owner){
      for(const t of shared.stream.getTracks())pc.addTrack(t,shared.stream)
    }else{
@@ -336,8 +450,8 @@ function openSession(ws,room,file,film,audio){
  }
  async function receive(m){
    if(!active)return
-   if(m.kind==='guest'&&owner){await offer(m.id);return}
-   if(m.kind==='left'){drop(m.id);if(!peers.size){shared?.stop();shared=null}return}
+   if(m.kind==='guest'&&owner){if(state.people.some(p=>p.id===m.id&&!p.copy))await offer(m.id);return}
+   if(m.kind==='left'){failures.delete(m.id);drop(m.id);if(!peers.size){shared?.stop();shared=null}return}
    if(m.kind!=='signal')return
    const id=m.from,d=m.payload
    let s=peers.get(id)
@@ -404,7 +518,7 @@ function openSession(ws,room,file,film,audio){
    if(!active)return
    if(owner){finishPlayback?.();finishPlayback=null}
    v.pause()
-   waiting.clear()
+   waiting.clear();failures.clear()
    for(const id of peers.keys())drop(id)
    shared?.stop();shared=null
    v.disposeTracks?.()
@@ -437,6 +551,9 @@ function openSession(ws,room,file,film,audio){
  function receiveMessage(m){
    if(!active)return
    switch(m.kind){
+    case 'interrupted':
+     if(!owner)v.pause()
+     return
     case 'new_movie':
      if(!owner)replaceSource(String(m.title).slice(0,150))
      return
@@ -448,7 +565,7 @@ function openSession(ws,room,file,film,audio){
     case 'chat':state.messages.push(line(m));state.messages=state.messages.slice(-50);break
     case 'reaction':state.reactions=[{...m,id:++nextReaction}];break
     case 'paused':
-     if(!owner){Object.assign(room,{paused:m.value,time:m.time,rate:m.rate});last=performance.now();follow()}
+     if(!owner){Object.assign(room,{paused:m.value,time:m.time,rate:m.rate,seek:m.seek});last=performance.now();follow()}
      return
     case 'call_joined':callJoin?.({id:m.id,ice:room.ice});return
     case 'call_error':callJoin?.({full:true});return
@@ -512,6 +629,7 @@ function openSession(ws,room,file,film,audio){
      function clock(e){
        if(active)send({kind:'paused',value:v.paused||v.readyState<3,time:v.currentTime,rate:v.playbackRate,seek:e?.type==='seeked'})
      }
+     ws.clock=clock
      for(const type of ['play','playing','pause','waiting','seeked','ratechange','ended'])v.addEventListener(type,clock)
      v.addEventListener('playing',()=>{
        if(!relay&&!shared&&active&&waiting.size){
@@ -528,6 +646,23 @@ function openSession(ws,room,file,film,audio){
      status.textContent='Host controls playback. Unmute the movie for sound.'
      v.addEventListener('loadedmetadata',follow)
      v.addEventListener('seeked',()=>{if(relay)follow()})
+     // Recover a stalled decoder even if the connection still reports connected.
+     let frames=-1,stalled=0,repairs=0
+     beat=setInterval(()=>{
+       if(relay||room.paused||v.paused||document.hidden||returnRoom||ws.readyState!==1||
+          peers.get(room.host)?.pc.connectionState!=='connected'){
+         stalled=0;return
+       }
+       const count=v.getVideoPlaybackQuality?.().totalVideoFrames
+       if(!Number.isFinite(count))return
+       if(count!==frames){if(count>frames)repairs=0;frames=count;stalled=0;return}
+       if(++stalled<5)return
+       stalled=0
+       if(repairs++<2){
+         status.textContent='Video stalled. Restarting the stream…'
+         send({kind:'retry'})
+       }else problem('Video is still stalled. Retry movie or check your network.')
+     },2500)
      if(relay)changed(room.url)
      else trackControls(v,'local')
    }

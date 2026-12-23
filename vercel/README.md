@@ -11,3 +11,11 @@ Select a folder with Film.mp4 and Film.jpg for local artwork. Bookmarks and prog
 PeerJS Cloud coordinates connections. Google STUN assists direct WebRTC. Peers can learn network addresses. No TURN relay is configured. Restrictive networks may block both streaming and sync. Reload to request admission again. No Jellyfin or Tailscale is required.
 
 Open /host for the local library and room controls. Copy invite produces /guest#join=… with the room ID. A visitor to /guest can paste that link or its UUID. Legacy /#join=… links redirect. These pages separate roles in the interface. Anyone can host their own room, but only the browser that created a room controls it. For local testing with Python use /host.html and /guest.html or a server with extensionless HTML routing for invites.
+
+### Recovery in file rooms
+
+Approved guests can retry brief connection drops automatically in the same tab. The host keeps a private in-memory rejoin credential for up to 75 seconds after disconnection. Leaving deliberately invalidates it upon receipt. A reload, a full room or a host closing the tab can require a fresh invitation or approval. Messages during a disconnection are not replayed.
+
+Movie connections recover independently of chat. Stream limits adapt per viewer when supported by the browser. The quality setting is the video ceiling, not a total upload cap. Local copies use timing correction. Tab sharing uses the separate tab client. Neither path includes TURN.
+
+Run `node tests/stability.cjs` for rate and timing checks. After building, run `python3 tests/reconnect.py` with Playwright and Chromium installed. Optionally set CHROMIUM to your browser path. The four-tab test simulates PeerJS data transport, checks real demo playback and generates RTC offers. It does not test an internet media path.
