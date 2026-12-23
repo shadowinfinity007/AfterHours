@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AfterHours • Private screening</title>
+<link rel="stylesheet" href="room.css">
+<header><b><svg width="28" height="28" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M19 2a14 14 0 1 0 8 24A16 16 0 0 1 19 2M17 11v12l10-6z"/></svg>AfterHours</b><span id="badge">Private screening</span></header>
+<main>
+<section id="lobby">
+<small>AFTERHOURS &nbsp; / &nbsp; WATCH PARTY</small>
+<h1>Movie night.</h1>
+<p id="intro">Open your movie in another Chrome tab. Share just that tab with sound, then invite up to three friends.</p>
+<label for="name">Your name</label>
+<input id="name" placeholder="Display name" maxlength="24" autocomplete="nickname">
+<button id="start">Create room</button>
+<p id="hint">Keep both tabs open. Only share films you have permission to stream.</p>
+</section>
+<section id="room" hidden>
+<div>
+<div id="stage"><video id="movie" autoplay playsinline></video><span id="waiting">Waiting for the movie…</span><button id="play" hidden>Play with sound</button></div>
+<div class="bar">
+<button id="share" hidden>Share movie tab</button>
+<button id="invite" hidden>Copy invite</button>
+<button id="mic" aria-pressed="false">Mic off</button>
+<button id="cam" aria-pressed="false">Camera off</button>
+<button id="leave">Leave</button>
+</div>
+<input id="link" readonly hidden aria-label="Private invite link">
+<p id="status" role="status"></p>
+</div>
+<aside>
+<b id="count">In the room</b>
+<div id="requests"></div><div id="faces"></div>
+<label id="mix">Voice volume <input id="level" type="range" min="0" max="100" value="32"></label>
+<div id="messages" role="log"></div>
+<form><input id="msg" maxlength="400" placeholder="Message the room" aria-label="Message"><button>Send</button></form>
+</aside>
+</section>
+<p id="error" role="alert"></p>
+</main>
+<script src="peerjs.min.js"></script>
+<script src="room.js"></script>
+</html>

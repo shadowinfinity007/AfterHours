@@ -1,21 +1,11 @@
-# AfterHours · Browser room (experimental)
+# AfterHours for Vercel
 
-Deploy only this folder. The original Python dashboard, credentials, movie files and Jellyfin stay on the host laptop. This companion shares a live movie tab. It does not port the library or Python relay to Vercel.
+Run `npm ci && npm run build` and serve dist at the site root. For local testing use `python3 -m http.server 8022 --directory dist --bind 127.0.0.1`. Select vercel as the project root when importing the full repository. The build needs no secrets.
 
-## Deploy
+In desktop Chrome choose Watch together, select a compatible movie or the test clip, create a room, copy its invite and admit each friend. Press play. Keep the tab active. Closing the room ends the session. Four people total. Names are self-reported. Share invites privately and approve only expected guests.
 
-[Create a separate Vercel project](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshadowinfinity007%2FAfterHours%2Ftree%2Fweb-development%2Fvercel). This copies the folder into a new repository. Pick a new project name if asked. No secrets are needed. The build runs npm run build and publishes dist. For local development use npm ci, npm run build and python3 -m http.server 5050 --bind 127.0.0.1 -d dist, then open http://127.0.0.1:5050.
+The site serves the UI and demo. Private movie files stay on the host device until streamed to approved viewers who can record them. Use content you may share. For slower connections choose Data saver. Quality caps are best effort for video only. Upload and encoding load grow with each streaming guest. For synced playback choose the identical movie on each guest device before joining. File size is checked, not content. The demo uses synced playback. Camera and voice are optional direct connections with separate volume. Add your own subtitles and replacement audio per device. Browser codec support varies. Tab sharing is also available at /tab.html.
 
-## First screening
+Select a folder with Film.mp4 and Film.jpg for local artwork. Bookmarks and progress use browser storage by profile. Reopen your folder each visit. This static edition has no metadata lookup, transcoding, persistent room server, or automatic host transfer.
 
-1. On the laptop open a video you may share in its own Chrome tab. Jellyfin on http://127.0.0.1:8096 works as the local player. Alternatively use Play solo in your local AfterHours dashboard. Select subtitles and audio there.
-2. Open the deployed HTTPS site in another Chrome tab. Create a room, select Share movie tab, choose only the player tab and enable tab audio. Everyone sees everything inside that tab. Stop sharing before opening anything private.
-3. Copy the invite privately. On a phone use mobile data with Wi-Fi and Tailscale off, open the link in a browser, enter a name and ask to join. Confirm the request with your friend separately before admitting them. Display names are unverified.
-4. Check sound, picture, pause, seek, chat, optional microphones and cameras. Use headphones. Stop sharing ends the film only. Leave closes the session. Closing or refreshing the host tab requires a fresh invite.
-
-## Limits
-
-- The invite identifies a temporary room. PeerJS Cloud handles signaling and Google STUN assists connectivity. Participants can learn one another's network addresses. Signaling can include names and connection details. Only invite trusted people. Viewers can record what they see.
-- Direct WebRTC carries audio, video and chat. No TURN relay is configured. Some mobile networks and routers prevent direct connections. If joining times out, test another network. A reliable fallback would require a relay with enough bandwidth and temporary credentials. Never embed permanent keys in this public site.
-- The host sends a live stream to each guest. Start with one friend. CPU and upload speed affect quality, latency and the practical room size. No frame-accurate sync or independent guest subtitle selection. Protected playback may appear black.
-- No changes to Tailscale, firewall rules, home ports or Jellyfin are required. This replaces only the watch-party path. Existing remote Jellyfin access may separately depend on Tailscale.
+PeerJS Cloud coordinates connections. Google STUN assists direct WebRTC. Peers can learn network addresses. No TURN relay is configured. Restrictive networks may block both streaming and sync. Reload to request admission again. No Jellyfin or Tailscale is required.
