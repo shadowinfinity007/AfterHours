@@ -171,6 +171,9 @@ dialog.screening{--mint:#c8a15a;--line:#27282c;--bg:#0a0908;background:var(--bg)
 #panel #reactions button{background:none;border:0;width:40px;height:42px;font-size:18px;padding:0;justify-content:center}
 #panel #reactionBurst:not(:empty){position:absolute;top:61px;right:10px;background:#22252bee;border-radius:16px;padding:5px 10px;pointer-events:none;overflow-wrap:anywhere;z-index:2}
 #panel #discussion #log{max-height:none;margin:0;min-height:50px;flex:1;overflow-y:auto;overscroll-behavior:contain}
+#panel #log p:is(.roomJoin,.roomLeave){font-size:13px;font-weight:500;overflow-wrap:anywhere}
+#panel #log .roomJoin{color:#65df99}
+#panel #log .roomLeave{color:#ff8585}
 #panel #log:empty:before{content:'Say something about the movie…';font-size:13px;color:#96999f}
 #panel .feed .hostMessage strong{color:var(--mint)}
 #panel #discussion form{margin-top:8px;gap:6px}

@@ -281,7 +281,15 @@ function watch(ws,room,file,audio){
  viewport?.addEventListener('resize',resizeRoom)
  resizeRoom()
  $('#reactions').querySelectorAll('button').forEach(button=>button.onclick=()=>send({kind:'reaction',emoji:button.textContent}))
+ let previousMembers=null
  function renderMembers(people){
+   const next=new Map(people.map(m=>[m.id,m.name]))
+   // The first roster is a snapshot. Ready and call changes keep the same IDs.
+   if(previousMembers){
+     for(const [id,name] of previousMembers)if(!next.has(id))presence(name,false)
+     for(const [id,name] of next)if(!previousMembers.has(id))presence(name,true)
+   }
+   previousMembers=next
    const list=$('#members')
    list.replaceChildren()
    let ready=0
@@ -315,7 +323,16 @@ function watch(ws,room,file,audio){
    who.textContent=m.name+(m.host&&m.name!=='Host'?' · host':'')
    text.textContent=m.text;text.className='message'
    if(m.host)p.className='hostMessage'
-   p.append(who,text);log.append(p)
+   p.append(who,text);appendLine(p)
+ }
+ function presence(name,joined){
+   const p=document.createElement('p')
+   p.className=joined?'roomJoin':'roomLeave'
+   p.textContent=name+(joined?' joined the room':' left the room')
+   appendLine(p)
+ }
+ function appendLine(p){
+   log.append(p)
    while(log.childElementCount>50)log.firstChild.remove()
    log.scrollTop=log.scrollHeight
  }
@@ -451,7 +468,10 @@ function watch(ws,room,file,audio){
      clearTimeout(reactionTimer);reactionTimer=setTimeout(()=>reactionBurst.textContent='',3000)
    }
    else if(m.kind.startsWith('call_'))calls.handle(m)
-   else if(m.kind==='end')ended('The host ended this screening.')
+   else if(m.kind==='end'){
+     presence(previousMembers?.get(room.host)||'Host',false)
+     ended('The host ended this screening.')
+   }
    else if(m.kind==='paused'){if(!owner){const changed=paused!==m.value
      paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()
      if(paused&&needsGesture){needsGesture=false;status.textContent='The host controls playback.'}
