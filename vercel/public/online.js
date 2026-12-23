@@ -391,6 +391,26 @@ function openSession(ws,room,file,film,audio){
    ws.send(JSON.stringify(m));return true
  }
  function problem(text){if(!active)return;status.textContent=text;if(!owner)retry.hidden=false}
+ let blocked=false,attempt
+ function clearPrompt(){
+   if(!blocked)return
+   blocked=false;retry.hidden=true;retry.textContent='Retry movie'
+   status.textContent=room.paused?'Host paused the movie.':'The host controls playback.'
+ }
+ function startGuest(){
+   const token=attempt={}
+   v.play().then(()=>{
+     if(active&&attempt===token)clearPrompt()
+   }).catch(err=>{
+     if(!active||attempt!==token||room.paused||returnRoom||!v.paused||err.name==='AbortError')return
+     if(err.name!=='NotAllowedError'){
+       clearPrompt();problem('Movie could not start. Try reconnecting the stream.');return
+     }
+     blocked=true
+     retry.textContent='Start movie'
+     problem('Your browser needs a tap to start playback.')
+   }).finally(()=>{if(attempt===token)attempt=null})
+ }
  function follow(){
    if(owner||!active||returnRoom||ws.readyState!==1||v.switchingTrack)return
    if(relay){
@@ -399,8 +419,8 @@ function openSession(ws,room,file,film,audio){
      syncMovie(v,pos,room.rate,room.paused,room.seek)
      room.seek=false
    }else if(!v.srcObject)return
-   if(room.paused)v.pause()
-   else if(v.paused)v.play().catch(()=>{if(!room.paused)problem('Tap play to start the movie.')})
+   if(room.paused){attempt=null;clearPrompt();v.pause()}
+   else if(v.paused&&!blocked&&!attempt)startGuest()
  }
  function drop(id){
    waiting.delete(id)
@@ -418,7 +438,7 @@ function openSession(ws,room,file,film,audio){
    pc.onicecandidate=e=>{if(e.candidate)signal({type:'candidate',candidate:e.candidate.toJSON()})}
    function repair(){
      if(!current()||pc.connectionState==='connected'||s.repair)return
-     if(!owner){problem('Movie interrupted. Waiting for the host to reconnect video.');return}
+     if(!owner){attempt=null;clearPrompt();problem('Movie interrupted. Waiting for the host to reconnect video.');return}
      clearTimeout(s.stable);clearTimeout(s.timeout)
      const count=failures.get(id)||0
      if(count>=3){problem('Video could not reconnect. Ask the guest to tap Retry movie.');return}
@@ -431,14 +451,14 @@ function openSession(ws,room,file,film,audio){
    pc.onconnectionstatechange=()=>{
      if(!current())return
      if(pc.connectionState==='connected'){
-       clearTimeout(s.timeout);clearTimeout(s.repair);s.repair=null;retry.hidden=true
+       clearTimeout(s.timeout);clearTimeout(s.repair);s.repair=null;if(!blocked)retry.hidden=true
        clearTimeout(s.stable);s.stable=setTimeout(()=>failures.delete(id),12000)
        if(owner&&!s.untune)s.untune=tuneMovie(pc,v,room.bitrate,current,rate=>{
          const person=state.people.find(p=>p.id===id)
          if(person&&rate&&rate<room.bitrate)status.textContent='Adjusting video for '+person.name+' · '+Math.round(rate/1000)+' kbps'
          else if(person&&rate)status.textContent='Streaming to '+person.name+' · up to '+Math.round(rate/1000)+' kbps'
        })
-       status.textContent=owner?'You control the movie. Keep this tab open.':'The host controls playback.'
+       if(!blocked)status.textContent=owner?'You control the movie. Keep this tab open.':'The host controls playback.'
      }
      if(pc.connectionState==='failed'||pc.connectionState==='disconnected')repair()
    }
@@ -447,10 +467,12 @@ function openSession(ws,room,file,film,audio){
      for(const t of shared.stream.getTracks())pc.addTrack(t,shared.stream)
    }else{
      const incoming=new MediaStream()
+     attempt=null;clearPrompt()
      v.srcObject=incoming
      pc.ontrack=e=>{
        if(!current())return
        incoming.addTrack(e.track)
+       e.track.onunmute=()=>{if(current())follow()}
        follow()
      }
    }
@@ -532,6 +554,7 @@ function openSession(ws,room,file,film,audio){
  function replaceSource(title,next,libraryItem){
    if(!active)return
    if(owner){finishPlayback?.();finishPlayback=null}
+   attempt=null;clearPrompt()
    queueUI.hide();v.playerReset?.()
    v.pause()
    waiting.clear();failures.clear()
@@ -600,7 +623,16 @@ function openSession(ws,room,file,film,audio){
    queueUI=queueView(v,ws.queue,send,alerts)
    retry=element('button','','Retry movie');retry.hidden=true
    status.after(retry)
-   retry.onclick=()=>{retry.hidden=true;if(relay)v.load();else send({kind:'retry'})}
+   retry.onclick=()=>{
+     if(blocked&&!room.paused){
+       clearPrompt()
+       status.textContent='Starting movie…'
+       startGuest();return
+     }
+     retry.hidden=true
+     if(relay)v.load()
+     else send({kind:'retry'})
+   }
    $('#source').textContent=relay?'Synced copy':'Direct WebRTC'
    ws.onmessage=ev=>receiveMessage(JSON.parse(ev.data))
    ws.onclose=()=>{
@@ -667,6 +699,15 @@ function openSession(ws,room,file,film,audio){
      status.textContent='You control playback. Keep this tab open.'
    }else{
      v.muted=true
+     v.addEventListener('playing',()=>{
+       if(!active||room.paused)return
+       if(!blocked&&retry.hidden&&status.textContent!=='Starting movie…')return
+       clearPrompt();retry.hidden=true
+       status.textContent=v.muted?'Unmute the movie for sound.':'The host controls playback.'
+     })
+     v.addEventListener('volumechange',()=>{
+       if(active&&!v.paused&&!blocked&&retry.hidden)status.textContent=v.muted?'Unmute the movie for sound.':'The host controls playback.'
+     })
      status.textContent='Host controls playback. Unmute the movie for sound.'
      v.addEventListener('loadedmetadata',follow)
      v.addEventListener('seeked',()=>{if(relay)follow()})

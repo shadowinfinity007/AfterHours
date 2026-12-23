@@ -171,8 +171,27 @@ with sync_playwright() as pw:
     h.click('#changeMovie')
     h.set_input_files('.moviePicker input[type=file]','dist/Room-test.webm')
     h.click('.applyMovie')
+    # Simulate a browser refusing automatic playback of a remote stream.
+    g=guests[0]
+    g.eval_on_selector('.picture video','''v=>{
+      // Provide a local frame source so this test does not need UDP access.
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
+      const feed=canvas.captureStream(10)
+      const paint=setInterval(()=>ctx.fillRect(0,0,100,100),100)
+      const play=v.play.bind(v)
+      v.play=()=>v.srcObject&&!window.tapped
+        ?Promise.reject(new DOMException('Tap required','NotAllowedError')):play()
+      document.addEventListener('click',()=>{
+        window.tapped=true
+        v.srcObject=feed
+      },{once:true,capture:true})
+    }''')
     h.eval_on_selector('.picture video','v=>v.play()')
     h.wait_for_function('offers===3')
+    g.click('button:text-is("Start movie")')
+    g.wait_for_function("document.querySelector('.picture video').videoWidth>0 && !document.querySelector('.picture video').paused")
+    assert not g.locator('button:text-is("Start movie")').count()
+    assert h.evaluate('offers')==3
     h.evaluate("""()=>{
       Object.defineProperty(lastPC,'connectionState',{value:'failed'})
       lastPC.onconnectionstatechange()
