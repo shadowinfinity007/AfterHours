@@ -153,10 +153,7 @@ function rooms(selected){
      if(guest)try{sessionStorage.ahLastRoom=JSON.stringify({id:host,name,title,when:Date.now()})}catch{}
      openSession(ws,{code:host,viewer:me,host,history:[],calls:false,relay:copy,paused:true,time:0,rate:1,ice,bitrate,title,allowCopy,
        url:copy?(demo||!file?'Room-test.webm':URL.createObjectURL(file)):null},file,film,null)
-     if(!guest){
-       const requestsBox=element('section');requestsBox.id='requests'
-       $('#inviteRow').after(requestsBox);roster()
-     }
+     if(!guest)roster()
    }
    peer.on('error',err=>{
      if(!started)fail('Could not connect. Check the room link and network, then retry.')
@@ -182,6 +179,7 @@ function rooms(selected){
      if(!/^[a-f0-9-]{36}$/.test(c.peer)||guest||!started||requests.size>=6||people.has(c.peer)||requests.has(c.peer)){c.close();return}
      const id=c.peer,nick=String(c.metadata?.name||'Guest').trim().slice(0,24)
      requests.add(id)
+     const box=$('#requests')
      const row=element('div'),accept=element('button','','Admit'),decline=element('button','','Decline')
      function dismiss(){row.remove();requests.delete(id);clearTimeout(limit)}
      function deny(reason){
@@ -195,10 +193,11 @@ function rooms(selected){
        if(!demo&&c.metadata?.size&&!allowCopy)return deny('This server streams from the host. Rejoin without a file.')
        if(!demo&&c.metadata?.size&&c.metadata.size!==file.size)return deny('Different file size. Select the same copy or clear the file to stream.')
        row.append(element('span','',nick+' wants to join'),accept,decline)
-       $('#requests').append(row)
+       box.append(row)
      })
      decline.onclick=()=>deny('Host declined this request.')
      accept.onclick=()=>{
+       if(!c.open||ended)return dismiss()
        if(people.size>=4)return deny('Room is full.')
        dismiss()
        const copy=demo||(allowCopy&&c.metadata?.size===file.size)
@@ -231,6 +230,7 @@ function openSession(ws,room,file,film,audio){
  const owner=room.viewer===room.host,relay=room.relay
  const line=m=>m.name+' · '+m.text
  const state={title:room.title,relay:room.calls,people:[],messages:room.history.map(line),reactions:[]}
+ let alerts
  let active=true,v,status,render,shared,chain=Promise.resolve(),retry,beat,callJoin
  let last=performance.now(),nextReaction=0
  const peers=new Map(),waiting=new Set(),signals=new Map(),packets=new Map()
@@ -357,7 +357,7 @@ function openSession(ws,room,file,film,audio){
  }
  function stop(){
    if(!active)return
-   active=false;clearInterval(beat);if(room.url?.startsWith('blob:'))URL.revokeObjectURL(room.url)
+   active=false;alerts?.dispose();clearInterval(beat);if(room.url?.startsWith('blob:'))URL.revokeObjectURL(room.url)
    for(const id of peers.keys())drop(id)
    shared?.stop();audio?.close().catch(()=>{})
    ws.close();v.pause();v.disposeTracks?.();v.srcObject=null;v.removeAttribute("src");v.load()
@@ -374,6 +374,7 @@ function openSession(ws,room,file,film,audio){
    if(!active)return
    switch(m.kind){
     case 'members':
+     alerts.update(m.people)
      state.people=m.people.map(p=>({...p,owner:p.host}))
      for(const map of [signals,packets])for(const id of map.keys())if(!state.people.some(p=>p.call===id))map.delete(id)
      break
@@ -391,6 +392,9 @@ function openSession(ws,room,file,film,audio){
  }
  function start(video,update){
    v=video;render=update;status=$('#status')
+   const box=owner?element('section'):null
+   if(box)box.id='requests'
+   alerts=roomAlerts(modal,room.viewer,box)
    retry=element('button','','Retry movie');retry.hidden=true
    status.after(retry)
    retry.onclick=()=>{retry.hidden=true;if(relay)v.load();else send({kind:'retry'})}
@@ -418,12 +422,12 @@ function openSession(ws,room,file,film,audio){
      row.replaceChildren(line);row.hidden=false
      returnRoom=back.onclick=()=>{
        returnRoom=null;row.hidden=true;row.replaceChildren()
-       modal.showModal()
+       alerts.move(modal);modal.showModal()
        if(!owner)follow()
      }
      v.pause()
      if(!$('.exitCall').hidden)$('.exitCall').click()
-     modal.close()
+     alerts.move(document.body);modal.close()
      row.scrollIntoView({block:'center'})
      back.focus()
    }

@@ -9,7 +9,7 @@ const error = text => $('error').textContent = text
 const stop = stream => stream?.getTracks().forEach(t => t.stop())
 const viewers = new Map(), people = new Map(), outgoing = new Map(), incoming = new Map()
 const local = new MediaStream()
-let exitGuard, peer, me, movie, request, deadline, ended = false
+let alerts, exitGuard, peer, me, movie, request, deadline, ended = false
 
 if (!host) {
   $('start').textContent = 'Join server'
@@ -27,7 +27,7 @@ if (!host) {
 function finish(reason) {
   if (ended) return
   ended = true
-  exitGuard?.dispose()
+  exitGuard?.dispose();alerts?.dispose()
   clearTimeout(deadline)
   stop(movie)
   stop(local)
@@ -99,6 +99,7 @@ function receive(call) {
   call.answer()
 }
 function roster(rows) {
+  alerts?.update(rows)
   for (const [id,p] of people) {
     if (rows.some(row => row.id === id)) continue
     p.tile.remove()
@@ -152,6 +153,7 @@ function showRoom() {
   clearTimeout(deadline)
   $('lobby').hidden = true
   $('room').hidden = false
+  alerts=roomAlerts($('room'),me,host?$('requests'):null)
   exitGuard=guardExit(host,null,()=>finish('You left the screening.'))
   $('badge').textContent = host ? 'Hosting' : 'Watching together'
   $('invite').hidden = $('share').hidden = !host
@@ -160,17 +162,18 @@ function showRoom() {
 function knock(c) {
   if (ended || !host || !valid(c.peer) || viewers.has(c.peer) || $('requests').children.length >= 6) return c.close()
   const row = document.createElement('div')
-  row.textContent = clean(c.metadata?.name)
-  c.nick = row.textContent
+  c.nick = clean(c.metadata?.name)
+  const label=document.createElement('span')
+  label.textContent=c.nick+' wants to join';row.append(label)
   const expiry = setTimeout(() => { row.remove(); c.close() },60000)
   function done() {clearTimeout(expiry); row.remove()}
-  for (const title of ['Admit','Deny']) {
+  for (const title of ['Admit','Decline']) {
     const button = document.createElement('button')
     button.textContent = title
     row.append(button)
     button.onclick = () => {
       done()
-      if (!c.open || title === 'Deny' || viewers.size >= 3 || viewers.has(c.peer)) return c.close()
+      if (!c.open || title === 'Decline' || viewers.size >= 3 || viewers.has(c.peer)) return c.close()
       viewers.set(c.peer,c)
       publishRoster()
     }

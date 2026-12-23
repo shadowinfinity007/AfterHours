@@ -30,7 +30,7 @@ $('#closeDialog').onclick=()=>exitGuard?exitGuard.ask():modal.close()
 // While minimized the live player still owns the dialog. Bring it back
 // before opening a different movie, so browsing cannot silently end a room.
 document.addEventListener('click',ev=>{
- if(!returnRoom||ev.target.closest('#liveRooms'))return
+ if(!returnRoom||ev.target.closest('#liveRooms,#roomAlerts'))return
  if(ev.target.closest('button,[role=button],header,footer')){
    ev.preventDefault();ev.stopImmediatePropagation();returnRoom()
  }
