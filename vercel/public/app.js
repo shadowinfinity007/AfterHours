@@ -14,7 +14,12 @@ function clean(){
  if(url)URL.revokeObjectURL(url)
  panel.replaceChildren()
 }
-modal.onclose=()=>{if(!modal.open&&!returnRoom)clean()}
+modal.onclose=()=>{
+ if(modal.open||returnRoom)return
+ if(config.guest)rooms()
+ else clean()
+}
+modal.oncancel=e=>{if(modal.classList.contains('invited'))e.preventDefault()}
 $('#closeDialog').onclick=()=>modal.close()
 
 // While minimized the live player still owns the dialog. Bring it back
@@ -305,6 +310,11 @@ function watch(room,initial,session){
  })
 }
 
+if(config.guest){
+ rooms()
+}else if(entry.has('join')){
+ location.replace('/guest'+location.hash)
+}else{
 const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
 document.querySelectorAll('header strong,header span').forEach((el,i)=>action(el,nav[i]))
 Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}).forEach(([icon,name],i)=>{
@@ -316,5 +326,5 @@ action($('main button'),rooms);action($('main button:nth-child(2)'),()=>play())
 
 lucide.createIcons()
 if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
-if(!config.guest)nativeStart()
-if(entry.has('join')||config.guest)rooms()
+nativeStart()
+}

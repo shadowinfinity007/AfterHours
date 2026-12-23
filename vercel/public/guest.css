@@ -1,0 +1,15 @@
+html:has(meta[data-guest]) body {min-height:100dvh;background:#08090c}
+dialog.invited::backdrop{background:linear-gradient(180deg,#06080d80,#06070aec),url(/hero.jpg) center 30%/cover}
+dialog.invited{width:min(430px,92vw);max-width:430px;padding:clamp(22px,5vw,36px);background:linear-gradient(155deg,#21232aed,#101115fa 80%);box-shadow:0 28px 100px #000b;border:1px solid #ffffff24;border-radius:23px}
+dialog.invited:before{content:"◐   AfterHours";display:block;font:600 16px Arial;color:#e8eaf2;margin-bottom:32px}
+.invited #closeDialog,.invited #status:empty{display:none}
+.invited #heading{font:normal 34px/1.12 Georgia,serif;letter-spacing:-1.1px;margin:0}
+.invited #serverMode{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.invited #panel #serverMode p{margin:0;color:#bbbcc7;line-height:1.55}
+.invited #serverMode label{display:grid;grid-template-columns:minmax(0,1fr);font-size:13px;font-weight:600;color:#eee;gap:7px}
+.invited #serverMode input,.invited #serverMode #nick{width:100%;background:#090a0e8c;border:1px solid #ffffff24;border-radius:10px;padding:13px;font:16px Arial;margin:0}
+.invited #serverMode summary{cursor:pointer;color:#bfc1cc;font-size:14px}
+.invited #serverMode .buttons{margin:2px 0 0}
+.invited #enter{width:100%;justify-content:center;background:#f4f4f6;color:#101116;font-weight:700;height:48px;border-radius:12px}
+.invited #enter:disabled{opacity:.6}
+.invited #panel #serverMode #status{color:#ffcfad}

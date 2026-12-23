@@ -9,3 +9,5 @@ The site serves the UI and demo. Private movie files stay on the host device unt
 Select a folder with Film.mp4 and Film.jpg for local artwork. Bookmarks and progress use browser storage by profile. Reopen your folder each visit. This static edition has no metadata lookup, transcoding, persistent room server, or automatic host transfer.
 
 PeerJS Cloud coordinates connections. Google STUN assists direct WebRTC. Peers can learn network addresses. No TURN relay is configured. Restrictive networks may block both streaming and sync. Reload to request admission again. No Jellyfin or Tailscale is required.
+
+Open /host for the local library and room controls. Copy invite produces /guest#join=… with the room ID. A visitor to /guest can paste that link or its UUID. Legacy /#join=… links redirect. These pages separate roles in the interface. Anyone can host their own room, but only the browser that created a room controls it. For local testing with Python use /host.html and /guest.html or a server with extensionless HTML routing for invites.

@@ -1,20 +1,42 @@
-const config={guest:new URLSearchParams(location.hash.slice(1)).has('join')}
-if(config.guest)document.querySelector('meta[data-relay]').dataset.guest='1'
+const config={guest:!!document.querySelector('meta[data-guest]')}
+const invitePattern=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+function inviteId(value){
+ const raw=value.trim()
+ if(invitePattern.test(raw))return raw.toLowerCase()
+ try{
+   const link=new URL(raw)
+   const id=new URLSearchParams(link.hash.slice(1)).get('join')
+   if(link.origin===location.origin&&['/','/guest','/guest/'].includes(link.pathname)&&invitePattern.test(id))return id.toLowerCase()
+ }catch{}
+ return ''
+}
 const ice=[{urls:'stun:stun.l.google.com:19302'}]
 let pendingSocket
 function rooms(selected){
  if(returnRoom)return returnRoom()
  const guest=config.guest
  show(guest?'Join screening':'Watch together',`<section id="serverMode">
- <input id="nick" placeholder="Your name" aria-label="Your name" maxlength="24">
- ${guest?`<label>Optional · Sync your own copy<input type="file" id="localCopy" accept="video/*"></label>
- <p>Leave empty to stream. Use the same file as the host to save bandwidth. Only join people you trust.</p>`:
- `<select id="libraryFilm" aria-label="Choose movie"><option value="">Choose a movie file</option><option value="demo">Try the test clip</option></select>
+ ${guest?`<p>${inviteId(entry.get('join')||'')?'Your invite is ready. Enter your name to ask the host to let you in.':'Paste the invitation your host sent you.'}</p>
+ <label id="inviteField">Room invite<input id="roomLink" placeholder="Paste link or room code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+ <label>Your name<input id="nick" placeholder="Display name" maxlength="24" autocomplete="nickname"></label>
+ <details><summary>Sync my own copy</summary>
+ <p>Optional. Choose the same movie to save bandwidth, or leave this empty to stream.</p>
+ <input type="file" id="localCopy" aria-label="Local movie" accept="video/*"></details>`:
+ `<input id="nick" placeholder="Your name" aria-label="Your name" maxlength="24">
+ <select id="libraryFilm" aria-label="Choose movie"><option value="">Choose a movie file</option><option value="demo">Try the test clip</option></select>
  <input type="file" id="movie" accept="video/*">
  <select id="quality" aria-label="Upload per guest"><option value="850000">Balanced · up to 850 kbps per guest</option><option value="400000">Data saver · up to 400 kbps per guest</option><option value="2400000">High · up to 2.4 Mbps per guest</option></select>
  <p>Use desktop Chrome for hosting. Video goes directly to approved friends. Share only movies you can distribute. <a href="tab.html">Share a tab instead</a></p>`}
  <div class="buttons"><button id="enter">${guest?'Request to join':'Create room'}</button></div><p id="status" role="status"></p></section>`)
- if(!guest){
+ if(guest){
+   modal.classList.add('invited')
+   const id=inviteId(entry.get('join')||'')
+   $('#roomLink').value=id
+   $('#inviteField').hidden=!!id
+   $('#serverMode').onkeydown=e=>{
+     if(e.key==='Enter'&&e.target.matches('#nick,#roomLink')){e.preventDefault();$('#enter').click()}
+   }
+ }else{
    $('#nick').value=profile
    const list=$('#libraryFilm')
    films.forEach(f=>list.add(new Option(f.title,f.id)))
@@ -24,9 +46,13 @@ function rooms(selected){
  }
  const btn=$('#enter'),note=$('#status')
  btn.onclick=()=>{
-   const name=$('#nick').value.trim(),target=entry.get('join')
+   const name=$('#nick').value.trim(),target=guest?inviteId($('#roomLink').value):null
    if(!name){note.textContent='Enter your name.';return}
-   if(guest&&!/^[a-f0-9-]{36}$/.test(target)){note.textContent='Invalid invitation.';return}
+   if(guest&&!target){note.textContent='Paste a valid AfterHours guest link or room code.';return}
+   if(guest){
+     entry.set('join',target)
+     history.replaceState(null,'','/guest#join='+target)
+   }
    const choice=$('#libraryFilm')?.value,film=films.find(f=>f.id===choice)
    const demo=choice==='demo'
    const file=guest?$('#localCopy').files[0]:demo?{name:'Test clip',src:'Room-test.webm',size:0}:film?.file||$('#movie').files[0]
@@ -49,7 +75,7 @@ function rooms(selected){
    function fail(msg){
      if(ended)return
      if(started){ws.onclose();return}
-     ws.close();btn.disabled=false;note.textContent=msg
+     ws.close();btn.disabled=false;note.textContent=msg;if(guest)$('#inviteField').hidden=false
    }
    const deadline=setTimeout(()=>fail('Connection timed out. Check the invite or try another network.'),60000)
    const deliver=m=>ws.onmessage({data:JSON.stringify(m)})
@@ -378,7 +404,7 @@ function openSession(ws,room,file,film,audio){
      else trackControls(v,'local')
    }
  }
- watch({...room,key:owner,item:film?.id,invite:location.origin+'/#join='+room.code,control},state,{
+ watch({...room,key:owner,item:film?.id,invite:location.origin+'/guest#join='+room.code,control},state,{
    start,stop,send,relay:false,
  })
 }
