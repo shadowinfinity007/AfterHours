@@ -105,8 +105,8 @@ function rooms(selected){
      history.replaceState(null,'','/guest#join='+target+(allowCopy?'&sync=1':''))
    }
    const choice=$('#libraryFilm')?.value,film=films.find(f=>f.id===choice)
-   const demo=choice==='demo'
-   const file=guest?(allowCopy?$('#localCopy').files[0]:null):demo?{name:'Test clip',src:'Room-test.webm',size:0}:film?.file||$('#movie').files[0]
+   let demo=choice==='demo'
+   let file=guest?(allowCopy?$('#localCopy').files[0]:null):demo?{name:'Test clip',src:'Room-test.webm',size:0}:film?.file||$('#movie').files[0]
    if(!guest&&!file){note.textContent='Choose a movie or the test clip.';return}
    const bitrate=Number($('input[name=rate]:checked')?.value)
    btn.disabled=true;note.textContent='Connecting…'
@@ -122,6 +122,19 @@ function rooms(selected){
      const m=JSON.parse(raw)
      if(guest){if(channel?.open)channel.send(m)}else route(me,m)
    }}
+   if(!guest)ws.changeMovie=(next,libraryItem)=>{
+     if(ended)return
+     file=next;demo=false
+     clock={kind:'paused',time:0,rate:1,value:true}
+     for(const person of people.values())person.copy=false
+     const update={kind:'new_movie',title:next.name}
+     // Files and object URLs belong only to this browser.
+     ws.localMovie(next,libraryItem)
+     for(const id of links.keys())to(id,update)
+     roster()
+     for(const id of links.keys())deliver({kind:'guest',id})
+   }
+
    pendingSocket=ws
    function fail(msg){
      if(ended)return
@@ -186,12 +199,13 @@ function rooms(selected){
        if(!started){
          if(m.kind==='denied')return fail(m.reason)
          if(m.kind==='welcome')start(String(m.title).slice(0,150),!!m.copy)
-       }else if(['members','chat','reaction','paused','signal','call_joined','call_signal','end'].includes(m.kind))deliver(m)
+       }else if(['members','chat','reaction','new_movie','paused','signal','call_joined','call_signal','end'].includes(m.kind))deliver(m)
      })
    })
    peer.on('connection',c=>{
      if(!/^[a-f0-9-]{36}$/.test(c.peer)||guest||!started||requests.size>=6||people.has(c.peer)||requests.has(c.peer)){c.close();return}
      const id=c.peer,nick=String(c.metadata?.name||'Guest').trim().slice(0,24)
+     const requestedFile=file
      requests.add(id)
      const box=$('#requests')
      const row=element('div'),accept=element('button','','Admit'),decline=element('button','','Decline')
@@ -212,6 +226,7 @@ function rooms(selected){
      decline.onclick=()=>deny('Host declined this request.')
      accept.onclick=()=>{
        if(!c.open||ended)return dismiss()
+       if(c.metadata?.size&&file!==requestedFile)return deny('The movie changed. Request to join with the new movie or stream it.')
        if(people.size>=4)return deny('Room is full.')
        dismiss()
        const copy=demo||(allowCopy&&c.metadata?.size===file.size)
@@ -241,7 +256,8 @@ function capture(v){
  return {stream,stop:()=>stream.getTracks().forEach(t=>t.stop())}
 }
 function openSession(ws,room,file,film,audio){
- const owner=room.viewer===room.host,relay=room.relay
+ const owner=room.viewer===room.host
+ let relay=room.relay
  const line=m=>m.name+' · '+m.text
  const state={title:room.title,relay:room.calls,people:[],messages:room.history.map(line),reactions:[]}
  let alerts
@@ -384,9 +400,46 @@ function openSession(ws,room,file,film,audio){
      v.src=src
    }
  }
+ function replaceSource(title,next,libraryItem){
+   if(!active)return
+   if(owner){finishPlayback?.();finishPlayback=null}
+   v.pause()
+   waiting.clear()
+   for(const id of peers.keys())drop(id)
+   shared?.stop();shared=null
+   v.disposeTracks?.()
+   v.srcObject=null;v.removeAttribute('src');v.load()
+   if(room.url?.startsWith('blob:'))URL.revokeObjectURL(room.url)
+   if(owner&&url){URL.revokeObjectURL(url);url=null}
+   relay=false
+   Object.assign(room,{title,time:0,rate:1,paused:true,url:null})
+   state.title=title
+   v.playbackRate=1;retry.hidden=true
+   $('#file').textContent=title
+   $('#source').textContent='Direct WebRTC'
+   if(owner){
+     file=next;film=libraryItem
+     if(film)finishPlayback=rememberPlayback(v,film,'room')
+     changed(url=URL.createObjectURL(file))
+     status.textContent='Movie changed. Press play when everyone is ready.'
+   }else{
+     $('#heading').textContent=title
+     trackControls(v,'local')
+     status.textContent='Movie changed. Waiting for the host to press play.'
+     try{
+       const recent=JSON.parse(sessionStorage.ahLastRoom)
+       if(recent?.id===room.host)sessionStorage.ahLastRoom=JSON.stringify({...recent,title})
+     }catch{}
+   }
+   const label=document.querySelector('#liveRooms .liveTitle')
+   if(label)label.textContent=title
+ }
  function receiveMessage(m){
    if(!active)return
    switch(m.kind){
+    case 'new_movie':
+     if(!owner)replaceSource(String(m.title).slice(0,150))
+     return
     case 'members':
      alerts.update(m.people)
      state.people=m.people.map(p=>({...p,owner:p.host}))
@@ -451,7 +504,11 @@ function openSession(ws,room,file,film,audio){
    })
    if(!owner)$('#closeDialog').before(minimize)
    if(owner){
-     $('#inviteRow').append(minimize)
+     ws.localMovie=(next,item)=>replaceSource(next.name,next,item)
+     const change=element('button','','Change movie')
+     change.id='changeMovie'
+     change.onclick=()=>pickNextMovie(state.title,alerts,ws.changeMovie)
+     $('#inviteRow').append(change,minimize)
      function clock(e){
        if(active)send({kind:'paused',value:v.paused||v.readyState<3,time:v.currentTime,rate:v.playbackRate,seek:e?.type==='seeked'})
      }
