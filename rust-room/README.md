@@ -2,6 +2,21 @@
 
 The Rust server can now manage the movie library itself. Jellyfin is optional. The Linux x86-64 archive includes a compiled executable. The source build uses Rust 1.91.1 or newer, a C compiler and Cargo. Run `cargo build --release --locked` from rust-room.
 
+
+## Online mode without Tailscale
+
+On the host laptop use `sh online.sh` instead of `sh start.sh`. This is opt-in. Running it opens an outbound SSH tunnel to localhost.run for a separate guest listener only. Leave the terminal and host browser open and keep the laptop awake. Ctrl+C stops the app and tunnel. The existing Jellyfin service and Tailscale configuration are unchanged.
+
+1. Choose the folder containing your movies. For a practice room use `sh online.sh web/Movies` to serve the bundled silent clip.
+2. Use a normal interactive terminal with OpenSSH installed. On the first SSH connection compare the displayed ED25519 fingerprint with [localhost.run security](https://localhost.run/docs/security). Accept only a match. Stop on a mismatch. No password, SSH key, paid plan or custom domain is needed for the temporary tunnel.
+3. Open only the private owner link on this laptop. Pick a movie and choose Watch together. For the first test leave Server stream and the voice relay enabled. Click Create room. The owner page checks the guest WebSocket against this running server before enabling Copy invite. That test does not measure movie bandwidth.
+4. Send only the copied HTTPS invitation to a trusted friend. Anyone with that link can enter the room and save media. For a quick test, use a phone on mobile data with Wi-Fi and Tailscale off. Tap Join room, unmute the movie and ask the host to press play. Voice and camera require browser permission.
+5. If the address changes, copy and send the new invite. If the connection drops, check the terminal. For a closed tunnel restart with Ctrl+C and sh online.sh and create a new room. A network blocking outbound SSH can prevent the connection. Do not publish the owner port as a workaround.
+
+The guest listener serves UI assets, join-only signaling and temporary per-viewer stream links. It has no catalog, artwork, profile, conversion or room creation routes. The provider terminates TLS and can see data passing through it, including signaling, chats, and relayed video and calls. Use only with content you are allowed to share. The free tier has shared bandwidth and rotating domains. For buffering try a smaller MP4, or a new room with Direct mode, which can reveal IP addresses to peers and may require TURN. No public service runs after you stop the app. For long sessions the separate hosted broker remains available as an alternative.
+
+Local verification: tests/online.py uses a loopback TLS fixture and test SSH process. It exercises the guest listener, browser link check, invite privacy, playback, seeking, chat, simulated camera and disconnect handling. It does not contact the live provider.
+
 ## First run
 
 1. Run `sh start.sh`. Paste the full path to the folder you already use for movies, without quotes. Press Enter for the suggested folder. If ~/Movies does not exist the default folder contains a silent test clip. You can also run `./afterhours-online --movies "/path/to/Movies"`.

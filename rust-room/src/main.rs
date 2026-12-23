@@ -1,6 +1,7 @@
 //! AfterHours online. Serve a fixed UI and broker connections. Movie bytes come only from consenting host browsers.
 mod library;
 mod party;
+mod remote;
 
 use axum::{
     Router,
@@ -27,6 +28,8 @@ use tokio::{
 
 struct App {
     origin: String,
+    remote: remote::Entry,
+    guest_limit: Arc<Semaphore>,
     host_key: Option<String>,
     rooms: Mutex<party::Rooms>,
     limit: Arc<Semaphore>,
@@ -87,7 +90,7 @@ async fn socket(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUp
         .max_frame_size(262176)
         .on_upgrade(move |ws| async move {
             let _slot = permit;
-            party::session(ws, app).await
+            party::session(ws, app, false).await
         })
 }
 
@@ -123,6 +126,9 @@ async fn home(State(app): State<Arc<App>>) -> Html<String> {
     let mut html = html;
     if env::args_os().nth(1).is_some() {
         let mut extra = String::from("data-native=1");
+        if env::var("AFTERHOURS_ONLINE").as_deref() == Ok("1") {
+            extra.push_str(" data-tunnel=1")
+        }
         if let Ok(url) = env::var("ROOM_SERVER") {
             extra.push_str(&format!(" data-server=\"{}\"", url.trim_end_matches('/')));
         }
@@ -170,6 +176,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Ipv4Addr::LOCALHOST, format!("http://127.0.0.1:{port}"))
     };
     let local = origin.starts_with("http://");
+    let online = env::var("AFTERHOURS_ONLINE").as_deref() == Ok("1");
+    if online && (!local || env::var_os("ROOM_SERVER").is_some() || env::args_os().nth(1).is_none())
+    {
+        return Err("Use online mode with a local Movies folder and no other broker.".into());
+    }
     let turn = match (env::var("TURN_URLS"), env::var("TURN_SECRET")) {
         (Ok(raw), Ok(secret)) => {
             let urls: Vec<String> = raw.split(',').map(|s| s.trim().to_string()).collect();
@@ -187,7 +198,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let stun = env::var("STUN_URL")
         .ok()
-        .or_else(|| (!local).then(|| "stun:stun.l.google.com:19302".into()));
+        .or_else(|| (!local || online).then(|| "stun:stun.l.google.com:19302".into()));
     if stun.as_ref().is_some_and(|s| !s.starts_with("stun:")) {
         return Err("Invalid STUN_URL".into());
     }
@@ -201,6 +212,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     let app = Arc::new(App {
         host_key,
+        guest_limit: Arc::new(Semaphore::new(24)),
+        remote: remote::Entry {
+            probe: random_id(),
+            ..Default::default()
+        },
         origin: origin.clone(),
         rooms: Mutex::default(),
         limit: Arc::new(Semaphore::new(128)),
@@ -210,6 +226,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         relay: local || env::var("ENABLE_FILE_RELAY").as_deref() == Ok("1"),
     });
     let mut router = Router::new()
+        .route(
+            "/dashboard.js",
+            get(|| async { script(include_str!("../web/dashboard.js")) }),
+        )
+        .route(
+            "/mic.js",
+            get(|| async { script(include_str!("../web/mic.js")) }),
+        )
+        .route(
+            "/tracks.js",
+            get(|| async { script(include_str!("../web/tracks.js")) }),
+        )
+        .route(
+            "/hls.light.min.js",
+            get(|| async { script(include_str!("../web/hls.light.min.js")) }),
+        )
+        .route(
+            "/online.js",
+            get(|| async { script(include_str!("../web/online.js")) }),
+        )
+        .route("/watch/{key}/{*suffix}", get(party::relay::track))
+        .route("/watch/{key}", get(party::relay::video))
+        .route(
+            "/icons.js",
+            get(|| async { script(include_str!("../web/icons.js")) }),
+        )
+        .route(
+            "/calls.js",
+            get(|| async { script(include_str!("../web/calls.js")) }),
+        )
+        .route(
+            "/app.js",
+            get(|| async { script(include_str!("../web/app.js")) }),
+        );
+    let assets = router.clone();
+    router=router
         .route("/", get(home))
         .route("/index.html", get(home))
         .route("/health", get(|| async { "ok" }))
@@ -217,23 +269,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::Json(json!({"version": env!("CARGO_PKG_VERSION"), "origin": app.origin, "relay": app.relay,"calls":app.calls, "turn": app.turn.is_some()}))
         }))
         .route("/Movies/Room-test.webm", get(|| async { ([(header::CONTENT_TYPE,"video/webm")],include_bytes!("../web/Movies/Room-test.webm").as_slice()) }))
-        .route("/ws", get(socket))
-        .route("/dashboard.js", get(|| async { script(include_str!("../web/dashboard.js")) }))
-        .route("/mic.js", get(|| async { script(include_str!("../web/mic.js")) }))
-        .route("/tracks.js", get(|| async { script(include_str!("../web/tracks.js")) }))
-        .route("/hls.light.min.js", get(|| async { script(include_str!("../web/hls.light.min.js")) }))
-        .route("/online.js", get(|| async { script(include_str!("../web/online.js")) }))
-        .route("/watch/{key}/{*suffix}", get(party::relay::track))
-        .route("/watch/{key}", get(party::relay::video))
-        .route(
-            "/icons.js",
-            get(|| async { script(include_str!("../web/icons.js")) }),
-        )
-        .route("/calls.js", get(|| async { script(include_str!("../web/calls.js")) }))
-        .route(
-            "/app.js",
-            get(|| async { script(include_str!("../web/app.js")) }),
-        );
+        .route("/ws", get(socket));
     // Only embed the eight public images. No filesystem access at request time.
     let artwork: [(&str, &'static [u8]); 8] = [
         ("/hero.jpg", include_bytes!("../web/art/hero.jpg")),
@@ -276,6 +312,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         router = library::install(router, &origin, dir.into())?;
     }
     let listener = TcpListener::bind((addr, port)).await?;
+    let _tunnel = if online {
+        router = router.route("/guest-status", get(remote::status));
+        Some(remote::start(app.clone(), assets).await?)
+    } else {
+        None
+    };
     if local && env::args_os().nth(1).is_some() {
         println!("Open the private owner link above. Share only an invite from inside a room.");
     } else if local {
@@ -288,10 +330,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("AfterHours {}", env!("CARGO_PKG_VERSION"));
     println!("Ctrl+C stops all rooms.");
-    axum::serve(
+    let server = axum::serve(
         listener,
         router.with_state(app).layer(middleware::from_fn(protect)),
-    )
-    .await?;
+    );
+    tokio::select! {
+        result=async{server.await}=>result?,
+        _=tokio::signal::ctrl_c()=>{}
+    }
     Ok(())
 }

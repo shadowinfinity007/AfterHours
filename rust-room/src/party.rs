@@ -435,7 +435,7 @@ async fn leave(app: &App, code: &str, id: &str) {
     }
 }
 
-pub async fn session(mut socket: WebSocket, app: Arc<App>) {
+pub async fn session(mut socket: WebSocket, app: Arc<App>, guest_only: bool) {
     let Ok(Some(Ok(Message::Text(text)))) = timeout(Duration::from_secs(10), socket.recv()).await
     else {
         return;
@@ -443,6 +443,15 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
     let Ok(hello) = serde_json::from_str::<Value>(&text) else {
         return;
     };
+    if guest_only && hello["kind"] != "join" {
+        let reply = if hello["kind"] == "probe" {
+            json!({"kind":"probe","value":app.remote.probe})
+        } else {
+            json!({"kind":"error","text":"An invitation is required."})
+        };
+        let _ = socket.send(Message::Text(reply.to_string().into())).await;
+        return;
+    }
     let name = trim(hello["name"].as_str().unwrap_or(""), 24);
     let name = if name.is_empty() { "Guest" } else { &name };
     let id = random_id();

@@ -241,4 +241,10 @@ button.cover,button.cover:last-child{padding:0;touch-action:manipulation;user-se
 #liveRooms{position:sticky;top:70px;z-index:9;background:#16161b}
 #inviteRow{flex-wrap:wrap}
 #inviteRow input{min-width:100px}
+#connectionNote{margin:8px 0 12px;font-size:14px;color:#c2c5cf;line-height:1.45}
+#connectionNote[data-ok=true]{color:#a5dfc5}
+#connectionNote[data-ok=false]{color:#ffc49f}
+#copy:disabled{opacity:.55;cursor:wait}
+html:has(meta[data-guest]) body> :is(section,header,main,footer,article,summarybox,div){display:none!important}
+html:has(meta[data-guest]) body:has(dialog:not([open])):before{content:"AfterHours · Open your invitation to join.";display:block;text-align:center;margin:30vh auto;color:#bbb}
 </style><script src="online.js"></script><script src="app.js"></script></html>

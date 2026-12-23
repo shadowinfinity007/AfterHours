@@ -143,7 +143,7 @@ async function api(path,data){
 }
 const entry=new URLSearchParams(location.hash.slice(1))
 const nativeLibrary=config.native==='1'&&!entry.has('join')
-let admin=entry.get('owner')
+let admin=config.guest?null:entry.get('owner')
 let profile='Stark',lastCatalog=''
 if(nativeLibrary){
  try{
@@ -316,8 +316,9 @@ function watch(room,initial,session){
  if(owner){
  $('#inviteRow').hidden=false
  $('#invite').value=room.invite
+ if(config.tunnel)monitorInvite(room.code)
  $('#copy').onclick=async()=>{
- try{await navigator.clipboard.writeText(room.invite);$('#copy').textContent='Copied'}
+ try{await navigator.clipboard.writeText($('#invite').value);$('#copy').textContent='Copied'}
  catch{$('#invite').select();$('#copy').textContent='Select & copy'}
  }
  }else if($('#offer')){
@@ -338,7 +339,7 @@ function watch(room,initial,session){
    if(text!==logText){const log=$('#log');log.textContent=logText=text;log.scrollTop=log.scrollHeight}
  })
 }
-cards($('article'),[0,1,2,3,4,5])
+if(!config.guest)cards($('article'),[0,1,2,3,4,5])
 const nav=[()=>scrollTo(0,0),()=>library(),rooms,()=>library(true)]
 document.querySelectorAll('header strong,header span').forEach((el,i)=>action(el,nav[i]))
 Object.entries({house:'Home',library:'Library',users:'Rooms',bookmark:'My list'}).forEach(([icon,name],i)=>{
@@ -351,4 +352,4 @@ action($('main button:last-child'),()=>{save(6);library(true)})
 lucide.createIcons()
 if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
 if(admin){$('#jfBar').hidden=false;nativeLibrary?nativeStart():refreshFilms()}
-if(entry.has('join'))rooms()
+if(entry.has('join')||config.guest)rooms()

@@ -5,7 +5,7 @@ const formatOf=file=>file.src?file.type:/\.webm$/i.test(file.name)?'video/webm':
 let pendingSocket
 function rooms(selected){
  if(returnRoom)return returnRoom()
- const invited=entry.has('join')
+ const invited=entry.has('join')||!!config.guest
  show(invited?'Join the watch party':'Watch together',`<section id="serverMode">
  <input id="nick" aria-label="Your name" placeholder="Your name" maxlength="24">
  <div id="hostZone" hidden>
@@ -22,10 +22,13 @@ function rooms(selected){
  $('#hostZone').hidden=invited
  $('#hostKey').hidden=!broker.startsWith('https:')
  $('#code').value=entry.get('join')||''
- $('#code').hidden=invited
+ $('#code').hidden=entry.has('join')
+ if(config.tunnel&&!invited){
+   $('#hint').textContent='Online mode · Copy the verified invite after creating a room. Keep this laptop awake.'
+ }
  if(invited){
    modal.classList.add('invited')
-   $('#hint').textContent='Join only people you trust. Your camera and mic start off.'
+   $('#hint').textContent=config.guest?'Join only people you trust. Your camera and mic start off. The tunnel provider can see relayed traffic.':'Join only people you trust. Your camera and mic start off.'
    $('#nick').focus()
  }
  for(const f of films)pick.add(new Option(f.title,f.id,false,f===selected))
@@ -36,7 +39,7 @@ function rooms(selected){
  pick.onchange=()=>$('#movie').hidden=!!pick.value
  pick.onchange()
  mode.onchange=()=>$('#notice').textContent=mode.value==='relay'?
- 'The server forwards this movie to your guests. They can save a copy. Keep this tab open.':
+ (config.tunnel?'The tunnel carries the movie. Guests can save it. If playback buffers, try Direct in a new room.':'The server forwards this movie to your guests. They can save a copy. Keep this tab open.'):
  'Press play to send live video directly. Peers may see network addresses. Some networks require TURN.'
  mode.onchange()
  async function enter(host){
@@ -269,7 +272,7 @@ function openSession(ws,room,file,film,audio){
  }
  function stop(){
    if(!active)return
-   active=false;clearInterval(beat);chunks.clear()
+   active=false;clearInterval(beat);chunks.clear();if(owner&&config.tunnel)stopInvite?.()
    for(const id of peers.keys())drop(id)
    shared?.stop();audio?.close().catch(()=>{})
    ws.close();v.pause();v.disposeTracks?.();v.srcObject=null;v.removeAttribute("src");v.load()
@@ -399,10 +402,71 @@ function openSession(ws,room,file,film,audio){
      else trackControls(v,'local')
    }
  }
- watch({...room,key:owner,item:film?.id,invite:broker+'/#join='+room.code,control},state,{
+ watch({...room,key:owner,item:film?.id,invite:config.tunnel?'':broker+'/#join='+room.code,control},state,{
    start,stop,send,relay,
    volunteer(f){if(!f)return problem('Choose the same file first.')
      file=f;send({kind:'volunteer',size:f.size,mime:formatOf(f)});status.textContent='Offer sent.'},
    decide(accept){send({kind:'handoff',id:offerId,accept});$('#prompt').hidden=true}
  })
+}
+
+// Verify the public WebSocket against this laptop before sharing a room code.
+// The probe never contains the room invitation, owner token or library data.
+let stopInvite
+function monitorInvite(code){
+ const field=$('#invite'),button=$('#copy'),note=element('p','','Checking remote connection…')
+ note.id='connectionNote'
+ note.setAttribute('role','status')
+ $('#inviteRow').after(note)
+ let stopped=false,timer,ws,previous='',changed=false
+ const clear=()=>{
+   button.disabled=true;button.textContent='Copy invite';field.value=''
+   field.placeholder='Waiting for a verified link…'
+ }
+ clear()
+ stopInvite=()=>{
+   stopped=true;clearTimeout(timer);ws?.close();clear()
+   note.textContent='Invite closed.';note.dataset.ok='false'
+ }
+ function verify(url,probe){
+   return new Promise((resolve,reject)=>{
+     const socket=ws=new WebSocket(url.replace(/^https:/,'wss:')+'/ws')
+     const limit=setTimeout(()=>{socket.close();reject(Error())},10000)
+     socket.onopen=()=>socket.send(JSON.stringify({kind:'probe'}))
+     socket.onmessage=e=>{
+       try{
+         const data=JSON.parse(e.data)
+         if(data.kind==='probe'&&data.value===probe)resolve()
+         else reject(Error())
+       }catch{reject(Error())}
+       socket.close()
+     }
+     socket.onclose=()=>{clearTimeout(limit);reject(Error())}
+   })
+ }
+ async function check(){
+   if(stopped)return
+   try{
+     const response=await fetch('/guest-status',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+     const {url,probe}=await response.json()
+     if(stopped)return
+     if(!url||!probe)throw Error()
+     if(url!==previous)clear()
+     await verify(url,probe)
+     if(stopped)return
+     if(previous&&previous!==url)changed=true
+     previous=url
+     field.value=url+'/#join='+code
+     button.disabled=false
+     note.dataset.ok='true'
+     note.textContent=changed?'Address changed · Send a fresh invite.':'Online · Guest connection verified. Share this link privately.'
+   }catch{
+     if(stopped)return
+     clear()
+     note.dataset.ok='false'
+     note.textContent='Waiting for the guest tunnel. Check the terminal for an SSH prompt or connection error. Retrying…'
+   }
+   timer=setTimeout(check,button.disabled?4000:15000)
+ }
+ check()
 }
