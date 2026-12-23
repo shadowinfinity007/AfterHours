@@ -67,6 +67,25 @@ with ExitStack() as stack:
     for p in (h,g):
         p.wait_for_function("()=>links.length===1&&links[0].connectionState==='connected'",timeout=25000)
     g.wait_for_function("""async()=>{const stats=await links[0].getStats();return [...stats.values()].some(x=>x.type==='inbound-rtp'&&x.kind==='video'&&x.framesDecoded>0)&&[...stats.values()].some(x=>x.type==='inbound-rtp'&&x.kind==='audio'&&x.bytesReceived>0)}""",timeout=20000)
+    def check_camera(count,rate,fps):
+        h.wait_for_function("""([count,rate,fps])=>{
+          const senders=links.filter(pc=>pc.connectionState==='connected')
+            .flatMap(pc=>pc.getSenders()).filter(s=>s.track?.kind==='video');
+          return senders.length===count && senders.every(s=>{
+            const enc=s.getParameters().encodings[0];
+            return enc.maxBitrate===rate && enc.maxFramerate===fps;
+          })
+        }""",arg=[count,rate,fps],timeout=18000)
+    check_camera(1,240000,12)
+    # Inject only the network feedback, keeping real Chromium senders and tracks.
+    h.evaluate("""()=>{links[0].getStats=async()=>new Map([[1,
+      {type:'remote-inbound-rtp',fractionLost:0.12,roundTripTime:0.5}]])}""")
+    check_camera(1,70000,7)
+    h.evaluate("""()=>{links[0].getStats=async()=>new Map([[1,
+      {type:'remote-inbound-rtp',fractionLost:0,roundTripTime:0.05}]])}""")
+    check_camera(1,240000,12)
+    h.evaluate("()=>delete links[0].getStats")
+    print('PASS camera limit, congestion response and recovery',flush=True)
     print('PASS WebRTC microphone and camera received in a separate call connection',flush=True)
     h.locator('video').first.evaluate('v=>v.play()')
     g.wait_for_function("""()=>{const v=document.querySelector('#screen video');return v&&!v.paused&&v.currentTime>0.3&&v.videoWidth>0}""")
@@ -79,6 +98,7 @@ with ExitStack() as stack:
     late.click('#micToggle')
     for p in (h,g,late):
         p.wait_for_function("()=>links.filter(pc=>pc.connectionState==='connected').length===2",timeout=25000)
+    check_camera(2,120000,12)
     print('PASS three-person call mesh including guest-to-guest WebRTC',flush=True)
     h.click('#camToggle');expect(h.locator('#camToggle')).to_have_text('Cam on')
     assert h.evaluate("captures.filter(t=>t.kind==='video').every(t=>t.readyState==='ended')")

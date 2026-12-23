@@ -37,6 +37,7 @@ function createRoomCalls({send, ice, root}) {
     const p=peers.get(id);
     if(!p) return;
     peers.delete(id);
+    clearInterval(p.monitor);
     p.pc.close();
     p.audio.srcObject=null;
     p.video.srcObject=null;
@@ -56,10 +57,50 @@ function createRoomCalls({send, ice, root}) {
     status.textContent='';
     refresh();
   }
+  // Share a camera budget across the mesh. Keep audio independent of video loss.
+  async function tune(p,sender) {
+    if(!sender.track || !sender.getParameters || !sender.setParameters)return;
+    try {
+      const params=sender.getParameters(), enc=params.encodings?.[0];
+      if(!enc)return;
+      const video=sender.track.kind==='video';
+      const limit=video ? Math.min(Math.floor(240000/Math.max(1,peers.size)),p.slow?70000:240000) : 32000;
+      const fps=p.slow?7:12;
+      if(enc.maxBitrate===limit && (!video || enc.maxFramerate===fps))return;
+      enc.maxBitrate=limit;
+      if(video)enc.maxFramerate=fps;
+      await sender.setParameters(params);
+    } catch { /* Unsupported controls must never interrupt a call. */ }
+  }
+  function retune() {
+    for(const p of peers.values())enqueue(p,()=>syncTracks(p));
+  }
+  async function sample(p) {
+    if(!current(p)||p.checking||!tracks.video||p.pc.connectionState!=='connected')return;
+    p.checking=true;
+    try {
+      const stats=await p.pc.getStats();
+      if(!current(p))return;
+      let measured=false, congested=false;
+      stats.forEach(r=>{
+        if(r.type!=='remote-inbound-rtp')return;
+        if(Number.isFinite(r.fractionLost)||Number.isFinite(r.roundTripTime))measured=true;
+        if(r.fractionLost>0.05||r.roundTripTime>0.45)congested=true;
+      });
+      if(!measured)return;
+      p.streak=congested?Math.max(0,p.streak)+1:Math.min(0,p.streak)-1;
+      if((!p.slow&&p.streak>=2)||(p.slow&&p.streak<=-5)){
+        p.slow=!p.slow;
+        enqueue(p,()=>syncTracks(p));
+      }
+    } catch { /* Stats may disappear when the peer leaves. */ }
+    finally {p.checking=false}
+  }
   async function syncTracks(p) {
     for(const t of p.pc.getTransceivers()) {
       const kind=t.receiver.track.kind;
       if (t.sender.track!==tracks[kind]) await t.sender.replaceTrack(tracks[kind]);
+      if(p.pc.signalingState==='stable' && p.pc.localDescription)await tune(p,t.sender);
     }
   }
   function current(p){return alive && !!callId && peers.get(p.id)===p}
@@ -93,6 +134,11 @@ function createRoomCalls({send, ice, root}) {
     tile.append(video,settings,audio);tiles.append(tile);
     const p={id,pc,tile,audio,video,label,state,chain:Promise.resolve(),candidateQueue:[],remoteSet:false};
     peers.set(id,p);
+    p.slow=false;p.streak=0;
+    p.monitor=setInterval(()=>sample(p),2500);
+    pc.onsignalingstatechange=()=>{
+      if(current(p)&&pc.signalingState==='stable')enqueue(p,()=>syncTracks(p));
+    };
     const signal=payload=>current(p)&&send({kind:'call_signal',id:callId,to:id,payload});
     p.signal=signal;
     pc.onicecandidate=e=>{if(e.candidate)signal({type:'candidate',candidate:e.candidate.toJSON()})};
@@ -119,6 +165,7 @@ function createRoomCalls({send, ice, root}) {
   function updateMembers(people) {
     roster=people;
     if(!callId)return;
+    const previousSize=peers.size;
     const callers=people.filter(m=>m.call&&m.call!==callId);
     for(const id of peers.keys())if(!callers.some(m=>m.call===id))drop(id);
     for(const m of callers) {
@@ -126,6 +173,7 @@ function createRoomCalls({send, ice, root}) {
       p.label.textContent=m.name+(m.mic?'':' · muted');p.label.title=p.label.textContent;
       p.video.hidden=!m.camera;
     }
+    if(previousSize!==peers.size)retune();
     status.textContent=callers.length ? '' : 'Waiting for friends to join the call.';
   }
   function handle(msg) {
@@ -169,10 +217,11 @@ function createRoomCalls({send, ice, root}) {
       acquiring.add(kind);refresh();
       try {
         const stream=await navigator.mediaDevices.getUserMedia(kind==='audio'?
-          {audio:{echoCancellation:true,noiseSuppression:true},video:false}:
-          {audio:false,video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15}}});
+          {audio:{channelCount:{ideal:1},echoCancellation:true,noiseSuppression:true},video:false}:
+          {audio:false,video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:12}}});
         if(!alive||g!==generation||!callId){stream.getTracks().forEach(t=>t.stop());return;}
         const track=stream.getTracks()[0];
+        if('contentHint' in track)track.contentHint=kind==='audio'?'speech':'motion';
         tracks[kind]=track;
         track.onended=()=>{
           if(tracks[kind]!==track)return;
