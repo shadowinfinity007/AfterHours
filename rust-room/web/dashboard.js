@@ -111,7 +111,7 @@ function jfDetails(f){
 }
 function pickSlide(i){
   slideIndex=(i+slides.length)%slides.length
-  const f=featured=slides[slideIndex],hero=$('section')
+  const f=featured=slides[slideIndex],hero=$('#heroBackdrop')
   hero.style.setProperty('--art','none')
   if(f.backdrop){
     const img=new Image()
