@@ -179,14 +179,18 @@ impl Party {
         let owner = id == self.host;
         match v["kind"].as_str().unwrap_or("") {
             "chat" => {
-                let Some(text) = v["text"].as_str() else {
-                    return;
+                let item = if let Some(gif) = v.get("gif") {
+                    let Some(id) = gif.as_str() else { return };
+                    if id.is_empty() || id.len() > 64 || !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+                        return;
+                    }
+                    json!({"kind":"chat","name":name,"gif":id,"host":owner})
+                } else {
+                    let Some(text) = v["text"].as_str() else { return };
+                    let text = trim(text, 300);
+                    if text.is_empty() { return; }
+                    json!({"kind":"chat","name":name,"text":text,"host":owner})
                 };
-                let text = trim(text, 300);
-                if text.is_empty() {
-                    return;
-                }
-                let item = json!({"kind":"chat","name":name,"text":text,"host":owner});
                 if self.history.len() >= CHAT_LIMIT {
                     self.history.pop_front();
                 }
@@ -526,6 +530,16 @@ mod tests {
         );
         assert!(!r.paused);
         assert_eq!(r.time, 12.25);
+    }
+    #[test]
+    fn gif_chat_accepts_only_ids() {
+        let mut r = sample();
+        for id in ["", "https://example.org/x", "../a", "id?x"] {
+            r.handle("visitor", "Vic", &json!({"kind":"chat","gif":id}));
+        }
+        assert!(r.history.is_empty());
+        r.handle("visitor", "Vic", &json!({"kind":"chat","gif":"abc123","host":true}));
+        assert_eq!(r.history[0], json!({"kind":"chat","gif":"abc123","name":"Vic","host":false}));
     }
     #[test]
     fn bounded_messages_with_server_owned_identity() {

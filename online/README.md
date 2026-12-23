@@ -116,3 +116,11 @@ The binary embeds the web files and artwork. Rebuild after changing the UI.
 ## Connection troubleshooting (0.5)
 
 Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.2-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the auth-rejoin branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.
+
+## GIF chat
+
+Set GIPHY_API_KEY in the service environment and restart. Use a dedicated GIPHY browser API key. It is visible to clients through /gif-config. Never put private credentials there. With no key the picker stays hidden. Apply for production access before public use.
+
+Choose GIF beside Send. Tap a result to send immediately. Recent lists up to 12 IDs sent during this room session. Only IDs go into room history. Browser lookups and search use the GIPHY API directly, including one batched lookup for earlier chat when joining. Attribution artwork comes from https://media.giphy.com/giphy-attribution-marks.zip.
+
+After a debug build run python tests/gifs.py with Playwright and Chromium. The test intercepts GIPHY calls and uses bundled artwork as fixtures.

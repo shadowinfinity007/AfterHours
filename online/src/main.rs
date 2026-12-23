@@ -98,7 +98,7 @@ async fn protect(State(app): State<Arc<App>>, req: Request, next: Next) -> Respo
         "permissions-policy",
         HeaderValue::from_static("microphone=(self), camera=(self), geolocation=()"),
     );
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&format!("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self' {} ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",app.accounts.as_ref().map_or("",accounts::Accounts::origin))).unwrap());
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&format!("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: https://*.giphy.com; connect-src 'self' https://api.giphy.com {} ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",app.accounts.as_ref().map_or("",accounts::Accounts::origin))).unwrap());
     res
 }
 
@@ -188,6 +188,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }))
         .route("/interface.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../web/interface.css"))
+        }))
+        .route("/giphy.png", get(|| async { ([(header::CONTENT_TYPE,"image/png")],include_bytes!("../web/art/giphy.png").as_slice()) }))
+        .route("/gifs.js", get(|| async { script(include_str!("../web/gifs.js")) }))
+        .route("/gif-config", get(|| async {
+            // GIPHY requires client-side API access. This is a public browser key.
+            let key = env::var("GIPHY_API_KEY").unwrap_or_default();
+            axum::Json(json!({"key":key.trim()}))
         }))
         .route("/account-config",get(accounts::config))
         .route("/ongoing",get(accounts::dashboard))

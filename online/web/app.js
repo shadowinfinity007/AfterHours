@@ -387,10 +387,13 @@ function watch(ws,room,file,audio){
    tools.sync()
    playback.textContent=!source?'No movie':paused?'Paused':(owner?'Playing':'Live')
  }
+ const gifs=chatGifs($('form'),send,log)
  function line(m){
    const p=document.createElement('p'),who=document.createElement('strong'),text=document.createElement('span')
    who.textContent=m.name+(m.host&&m.name!=='Host'?' · host':'')
-   text.textContent=m.text;text.className='message'
+   text.className='message'
+   if(m.gif)gifs.render(text,m.gif)
+   else text.textContent=m.text
    if(m.host)p.className='hostMessage'
    p.append(who,text);appendLine(p)
  }
@@ -414,7 +417,7 @@ function watch(ws,room,file,audio){
    if(!active)return
    viewport?.removeEventListener('resize',resizeRoom)
    modal.style.removeProperty('--usable');modal.classList.remove('typing')
-   resetRecovery();hints.disconnect();status.hidden=false;active=false;clearInterval(beat);clearTimeout(reactionTimer);tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
+   resetRecovery();hints.disconnect();status.hidden=false;active=false;clearInterval(beat);clearTimeout(reactionTimer);gifs.stop();tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
    for(const id of peers.keys())drop(id)
    ws.onclose=ws.onmessage=null
    ws.close()

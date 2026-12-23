@@ -284,3 +284,33 @@ dialog.screening{--bg:#0c0c0e;--line:#ffffff1c;--mint:var(--am);
   #panel .meta:has(.controlsButton:not([hidden])) #playback{display:none}
   #panel .meta .controlsButton{margin-right:auto}
 }
+
+#panel #discussion form #gifOpen{background:#f7cd8710;color:var(--am);border:1px solid #f7cd8744;padding:0;width:46px;height:44px;justify-content:center;font-weight:750;font-size:13px}
+#panel #discussion form #gifOpen[hidden],#gifTray [hidden]{display:none}
+#panel #log .chatGif{display:grid;width:min(208px,100%);height:144px;place-items:center;color:var(--am);background:#ffffff08;border-radius:14px;overflow:hidden;font-size:13px;margin-top:6px}
+.chatGif img{height:144px;width:100%;object-fit:contain}
+#gifTray{box-sizing:border-box;width:min(448px,96vw);max-width:100%;height:min(620px,85dvh);max-height:100dvh;border:1px solid #ffffff20;border-radius:24px;padding:16px;background:#191817;color:#faf5ec;overflow:hidden}
+#gifTray[open]{display:flex;flex-direction:column;gap:12px}
+#gifTray::backdrop{background:#070706aa;backdrop-filter:blur(5px)}
+#gifTray :is(header,form,nav){display:flex;align-items:center;gap:8px;flex:none;margin:0}
+#gifTray header{justify-content:space-between;padding-left:4px}
+#gifTray h2{font:normal 25px Georgia,serif}
+#gifTray button{display:grid;place-items:center;border:0;background:#ffffff0c;color:inherit;min-height:40px;min-width:40px;border-radius:24px;padding:0;font:600 14px system-ui}
+#gifTray header button{font-size:22px}
+#gifTray form{background:#0e0e0e;border:1px solid #ffffff24;border-radius:16px;padding:4px}
+#gifTray form:focus-within{border-color:var(--am)}
+#gifTray input{border:0;background:transparent;min-width:0;flex:1;padding:0 10px;height:40px;font-size:16px;outline:none}
+#gifTray form button{background:var(--am);color:#1c150d;border-radius:12px}
+#gifTray nav button,#gifTray .gifMore{padding:0 16px;color:#cbc6c0}
+#gifTray button[aria-pressed=true]{background:#f2ce9020;color:var(--am)}
+#gifTray section{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain}
+#gifTray p{color:#ccc5ba;text-align:center;font:15px/1.5 system-ui;margin:22px 0}
+#gifTray p:empty{display:none}
+#gifTray .gifGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#gifTray .gifGrid button{overflow:hidden;border-radius:13px;aspect-ratio:1.35;width:100%;height:auto;max-height:none;position:relative}
+#gifTray .gifGrid button:hover{box-shadow:inset 0 0 0 2px var(--am)}
+#gifTray .gifGrid img{position:absolute;width:100%;height:100%;object-fit:cover}
+#gifTray footer img{display:block;margin:auto;width:146px}
+#gifTray .gifMore{margin:10px auto}
+@media(max-width:600px){#gifTray{width:100%;margin:auto 0 0;height:min(630px,78dvh);padding-bottom:max(14px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0}}
+@media(max-height:500px){#gifTray{height:100dvh;gap:5px;padding:8px}#gifTray .gifGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
