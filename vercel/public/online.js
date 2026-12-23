@@ -15,23 +15,32 @@ let pendingSocket
 function rooms(selected){
  if(returnRoom)return returnRoom()
  const guest=config.guest
- show(guest?'Join screening':'Watch together',`<section id="serverMode">
- ${guest?`<p>${inviteId(entry.get('join')||'')?'Your invite is ready. Enter your name to ask the host to let you in.':'Paste the invitation your host sent you.'}</p>
- <label id="inviteField">Room invite<input id="roomLink" placeholder="Paste link or room code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+ show(guest?'Join a screening':'Host a screening',`<section id="serverMode">
+ ${guest?`<p>${inviteId(entry.get('join')||'')?'Your invite is ready. Enter your name to ask the host to let you in.':'Enter the invite link or server code from your host.'}</p>
+ <label id="inviteField">Server invite<input id="roomLink" placeholder="Paste invite link or server code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
  <label>Your name<input id="nick" placeholder="Display name" maxlength="24" autocomplete="nickname"></label>
- <details><summary>Sync my own copy</summary>
+ <details id="syncChoice" hidden><summary>Sync my own copy</summary>
  <p>Optional. Choose the same movie to save bandwidth, or leave this empty to stream.</p>
  <input type="file" id="localCopy" aria-label="Local movie" accept="video/*"></details>`:
- `<input id="nick" placeholder="Your name" aria-label="Your name" maxlength="24">
- <select id="libraryFilm" aria-label="Choose movie"><option value="">Choose a movie file</option><option value="demo">Try the test clip</option></select>
+ `<label for="nick">Host name</label><input id="nick" placeholder="Your name" aria-label="Your name" maxlength="24">
+ <label for="libraryFilm">Movie source</label><select id="libraryFilm" aria-label="Choose movie"><option value="">Choose a movie file</option><option value="demo">Try the test clip</option></select>
  <input type="file" id="movie" accept="video/*">
- <select id="quality" aria-label="Upload per guest"><option value="850000">Balanced · up to 850 kbps per guest</option><option value="400000">Data saver · up to 400 kbps per guest</option><option value="2400000">High · up to 2.4 Mbps per guest</option></select>
+ <label for="quality">Stream quality per guest</label><select id="quality" aria-label="Upload per guest"><option value="850000">Balanced · up to 850 kbps per guest</option><option value="400000">Data saver · up to 400 kbps per guest</option><option value="2400000">High · up to 2.4 Mbps per guest</option></select>
+ <label id="syncPolicy"><input type="checkbox" id="allowCopy">Allow friends with the same file to sync a local copy</label>
  <p>Use desktop Chrome for hosting. Video goes directly to approved friends. Share only movies you can distribute. <a href="tab.html">Share a tab instead</a></p>`}
- <div class="buttons"><button id="enter">${guest?'Request to join':'Create room'}</button></div><p id="status" role="status"></p></section>`)
+ <div class="buttons"><button id="enter">${guest?'Join server':'Create server'}</button></div><p id="status" role="status"></p></section>`)
  if(guest){
    modal.classList.add('invited')
    const id=inviteId(entry.get('join')||'')
-   $('#roomLink').value=id
+   const input=$('#roomLink')
+   input.value=id
+   const updateChoice=()=>{
+     const allowed=inviteId(input.value) && (input.value===id?entry.get('sync')==='1':new URLSearchParams(input.value.split('#')[1]||'').get('sync')==='1')
+     $('#syncChoice').hidden=!allowed
+     if(!allowed)$('#localCopy').value=''
+   }
+   input.oninput=updateChoice
+   updateChoice()
    try{
      const recent=JSON.parse(sessionStorage.ahLastRoom)
      if(recent&&inviteId(recent.id)&&(!id||id===recent.id)&&Date.now()-recent.when<86400000){
@@ -56,21 +65,34 @@ function rooms(selected){
    const list=$('#libraryFilm')
    films.forEach(f=>list.add(new Option(f.title,f.id)))
    list.value=selected?.id||''
-   list.onchange=()=>$('#movie').hidden=!!list.value
+   list.onchange=()=>{
+     $('#movie').hidden=!!list.value
+     $('#syncPolicy').hidden=list.value==='demo'
+   }
    list.onchange()
  }
  const btn=$('#enter'),note=$('#status')
  btn.onclick=()=>{
    const name=$('#nick').value.trim(),target=guest?inviteId($('#roomLink').value):null
    if(!name){note.textContent='Enter your name.';return}
-   if(guest&&!target){note.textContent='Paste a valid AfterHours guest link or room code.';return}
+   if(guest&&!target){
+     try{
+       const link=new URL($('#roomLink').value.trim())
+       if(link.origin===location.origin&&['/tab','/tab.html'].includes(link.pathname)&&/^#join=ah-[a-f0-9]{32}$/.test(link.hash)){
+         sessionStorage.ahTabGuest=name;location.assign('/tab'+link.hash);return
+       }
+     }catch{}
+     note.textContent='Paste a valid AfterHours invite link or server code.';return
+   }
+   const allowCopy=guest?!$('#syncChoice').hidden:$('#allowCopy').checked&&$('#libraryFilm').value!=='demo'
    if(guest){
      entry.set('join',target)
-     history.replaceState(null,'','/guest#join='+target)
+     entry.set('sync',allowCopy?'1':'0')
+     history.replaceState(null,'','/guest#join='+target+(allowCopy?'&sync=1':''))
    }
    const choice=$('#libraryFilm')?.value,film=films.find(f=>f.id===choice)
    const demo=choice==='demo'
-   const file=guest?$('#localCopy').files[0]:demo?{name:'Test clip',src:'Room-test.webm',size:0}:film?.file||$('#movie').files[0]
+   const file=guest?(allowCopy?$('#localCopy').files[0]:null):demo?{name:'Test clip',src:'Room-test.webm',size:0}:film?.file||$('#movie').files[0]
    if(!guest&&!file){note.textContent='Choose a movie or the test clip.';return}
    const bitrate=Number($('#quality')?.value)
    btn.disabled=true;note.textContent='Connecting…'
@@ -129,7 +151,7 @@ function rooms(selected){
    function start(title,copy){
      pendingSocket=null;clearTimeout(deadline);started=true
      if(guest)try{sessionStorage.ahLastRoom=JSON.stringify({id:host,name,title,when:Date.now()})}catch{}
-     openSession(ws,{code:host,viewer:me,host,history:[],calls:false,relay:copy,paused:true,time:0,rate:1,ice,bitrate,title,
+     openSession(ws,{code:host,viewer:me,host,history:[],calls:false,relay:copy,paused:true,time:0,rate:1,ice,bitrate,title,allowCopy,
        url:copy?(demo||!file?'Room-test.webm':URL.createObjectURL(file)):null},file,film,null)
      if(!guest){
        const requestsBox=element('section');requestsBox.id='requests'
@@ -170,6 +192,7 @@ function rooms(selected){
      const limit=setTimeout(()=>deny('Request timed out.'),55000)
      c.on('open',()=>{
        if(demo&&c.metadata?.size)return deny('Clear the file selection to join the demo.')
+       if(!demo&&c.metadata?.size&&!allowCopy)return deny('This server streams from the host. Rejoin without a file.')
        if(!demo&&c.metadata?.size&&c.metadata.size!==file.size)return deny('Different file size. Select the same copy or clear the file to stream.')
        row.append(element('span','',nick+' wants to join'),accept,decline)
        $('#requests').append(row)
@@ -178,7 +201,7 @@ function rooms(selected){
      accept.onclick=()=>{
        if(people.size>=4)return deny('Room is full.')
        dismiss()
-       const copy=demo||c.metadata?.size===file.size
+       const copy=demo||(allowCopy&&c.metadata?.size===file.size)
        people.set(id,{id,name:nick,host:false,copy});links.set(id,c)
        to(id,{kind:'welcome',title:file.name,copy});to(id,clock);roster()
        if(!copy)deliver({kind:'guest',id})
@@ -260,7 +283,7 @@ function openSession(ws,room,file,film,audio){
      if(pc.connectionState==='failed'||pc.connectionState==='disconnected')
        problem(owner?'A viewer lost their video connection.':'Movie connection interrupted. You can still chat.')
    }
-   s.timeout=setTimeout(()=>{if(current()&&pc.connectionState!=='connected')problem('Video did not connect. Retry or join with a local copy. Chat is still open.')},18000)
+   s.timeout=setTimeout(()=>{if(current()&&pc.connectionState!=='connected')problem('Video did not connect. Retry or check your network. Chat is still open.')},18000)
    if(owner){
      for(const t of shared.stream.getTracks())pc.addTrack(t,shared.stream)
    }else{
@@ -417,7 +440,7 @@ function openSession(ws,room,file,film,audio){
      for(const type of ['play','playing','pause','waiting','seeked','ratechange','ended'])v.addEventListener(type,clock)
      v.addEventListener('playing',()=>{
        if(!relay&&!shared&&active&&waiting.size){
-         try{shared=capture(v,audio)}catch{problem('Cannot capture this movie. Use Chrome or sync a local copy.');return}
+         try{shared=capture(v,audio)}catch{problem('Cannot capture this movie. Try hosting in desktop Chrome.');return}
          for(const id of waiting)schedule({kind:'guest',id})
          waiting.clear()
        }
@@ -434,7 +457,7 @@ function openSession(ws,room,file,film,audio){
      else trackControls(v,'local')
    }
  }
- watch({...room,key:owner,item:film?.id,invite:location.origin+'/guest#join='+room.code,control},state,{
+ watch({...room,key:owner,item:film?.id,invite:location.origin+'/guest#join='+room.code+(room.allowCopy?'&sync=1':''),control},state,{
    start,stop,send,relay:false,
  })
 }

@@ -291,6 +291,13 @@ function watch(room,initial,session){
  if(owner){
  $('#inviteRow').hidden=false
  $('#invite').value=room.invite
+ const codeButton=element('button','','Copy server code')
+ codeButton.id='copyCode'
+ $('#copy').after(codeButton)
+ codeButton.onclick=async()=>{
+   try{await navigator.clipboard.writeText(room.code);codeButton.textContent='Code copied'}
+   catch{prompt('Copy this server code',room.code)}
+ }
 
  $('#copy').onclick=async()=>{
  try{await navigator.clipboard.writeText($('#invite').value);$('#copy').textContent='Copied'}
@@ -333,3 +340,17 @@ lucide.createIcons()
 if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
 nativeStart()
 }
+
+// Pasting another invite into the same guest tab only changes the URL fragment.
+if(config.guest)window.addEventListener('hashchange',()=>{
+ if(exitGuard||returnRoom){
+   history.replaceState(null,'',location.pathname+'#'+entry.toString())
+   return
+ }
+ const params=new URLSearchParams(location.hash.slice(1))
+ for(const key of ['join','sync']){
+   if(params.has(key))entry.set(key,params.get(key))
+   else entry.delete(key)
+ }
+ rooms()
+})

@@ -12,7 +12,8 @@ const local = new MediaStream()
 let exitGuard, peer, me, movie, request, deadline, ended = false
 
 if (!host) {
-  $('start').textContent = 'Ask to join'
+  $('start').textContent = 'Join server'
+  try{$('name').value=sessionStorage.ahTabGuest||'';sessionStorage.removeItem('ahTabGuest')}catch{}
   $('intro').textContent = 'Choose a name the host will recognize.'
   $('hint').textContent = 'Your microphone and camera start off. Only join people you trust. Direct connections can reveal network addresses to participants.'
   if (!valid(target)) {
