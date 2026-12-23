@@ -1,0 +1,6 @@
+{
+  "name": "afterhours-tab",
+  "private": true,
+  "scripts": {"build": "node build.cjs"},
+  "dependencies": {"peerjs": "1.5.5"}
+}
