@@ -19,3 +19,7 @@ Approved guests can retry brief connection drops automatically in the same tab. 
 Movie connections recover independently of chat. Stream limits adapt per viewer when supported by the browser. The quality setting is the video ceiling, not a total upload cap. Local copies use timing correction. Tab sharing uses the separate tab client. Neither path includes TURN.
 
 Run `node tests/stability.cjs` for rate and timing checks. After building, run `python3 tests/reconnect.py` with Playwright and Chromium installed. Optionally set CHROMIUM to your browser path. The four-tab test simulates PeerJS data transport, checks real demo playback and generates RTC offers. It does not test an internet media path.
+
+### Movie controls
+
+In solo and hosted file screenings use Space or K to toggle playback and the left/right arrows to skip ten seconds. Double-tap the left or right edge on touch screens. Everyone can use M to mute, up/down to adjust volume, C for audio and captions, and F for fullscreen. Use the speech bubble in fullscreen to access chat and voice. Guest timelines follow the host. Subtitle files, styling and external audio delay are personal. Picture in picture and fullscreen depend on the browser. The separate tab-sharing client keeps its own controls.

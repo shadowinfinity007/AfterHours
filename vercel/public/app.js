@@ -12,7 +12,7 @@ function clean(){
  departRoom?.();departRoom=null
  epoch++;clearInterval(timer);modal.classList.remove('filmSheet','screening','cinema','viewer','invited','optionsOpen')
  modal.querySelector('.attendance')?.remove()
- if($('video')){const old=$('video');old.disposeTracks?.();old.pause();old.removeAttribute('src');old.load()}
+ if($('video')){const old=$('video');old.disposePlayer?.();old.disposeTracks?.();old.pause();old.removeAttribute('src');old.load()}
  if(url)URL.revokeObjectURL(url)
  panel.replaceChildren()
 }
@@ -74,8 +74,9 @@ function jfCards(node,items){
  if(!items.length)node.textContent='No matching films.'
 }
 async function solo(film,restart=false){
- show(film.title,'<video controls playsinline></video><p id="status">Opening movie…</p>')
+ show(film.title,'<div class="picture"><video controls playsinline></video></div><p id="status">Opening movie…</p>')
  const player=$('video'),note=$('#status')
+ cinemaPlayer(player,'solo')
  const error=()=>note.textContent='Can’t play this file directly. Choose a browser-compatible file.'
  try{
    const src=film.src
@@ -154,16 +155,18 @@ function nativeStart(){
 function attachVideo(v,file){
  if(!file)return
  if(url)URL.revokeObjectURL(url)
+ v.movieName=file.name
  trackControls(v,'local')
  v.src=url=URL.createObjectURL(file)
  v.play().catch(()=>{})
 }
 function play(){
- show('Play solo','<video controls playsinline></video><div><input type="file" accept="video/*" aria-label="Choose local video"><button id="demo">Try test clip</button></div><p id="status">Choose a local video or try the 40-second clip.</p>')
+ show('Play solo','<div class="picture"><video controls playsinline></video></div><div><input type="file" accept="video/*" aria-label="Choose local video"><button id="demo">Try test clip</button></div><p id="status">Choose a local video or try the 40-second clip.</p>')
  const v=$('video')
  v.onerror=()=>$('#status').textContent='Try WebM or a compatible MP4.'
  $('dialog input').onchange=ev=>attachVideo(v,ev.target.files[0])
- $('#demo').onclick=()=>{trackControls(v,'local');v.src='Room-test.webm';v.play().catch(()=>{})}
+ cinemaPlayer(v,'solo')
+ $('#demo').onclick=()=>{v.movieName='Test clip';trackControls(v,'local');v.src='Room-test.webm';v.play().catch(()=>{})}
 }
 function watch(room,initial,session){
  const owner=!!room.key
@@ -313,6 +316,7 @@ function watch(room,initial,session){
    ev.preventDefault();const input=$('form input')
    if(session.send({kind:'chat',text:input.value}))input.value=''
  }
+ cinemaPlayer(v,owner?'host':'guest')
  session.start(v,data=>{
    if(e!==epoch)return
    updateSocial(data)

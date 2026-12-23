@@ -234,6 +234,7 @@ function externalAudio(video, controls, menu){
     if(sound){
       const old=sound
       sound=null
+      video.extraSound=null;video.dispatchEvent(new Event("soundchange"))
       old.pause()
       old.removeAttribute('src')
       old.load()
@@ -296,6 +297,7 @@ function externalAudio(video, controls, menu){
       video.muted=true
       menu.disabled=true
       current.volume=video.volume
+      video.extraSound=current;current.onvolumechange=()=>video.dispatchEvent(new Event("soundchange"));video.dispatchEvent(new Event("soundchange"))
       volume.value=current.volume
       delay.value='0'
       panel.querySelector('strong').textContent=file.name+' · Only you'

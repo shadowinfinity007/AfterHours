@@ -517,6 +517,7 @@ function openSession(ws,room,file,film,audio){
  function replaceSource(title,next,libraryItem){
    if(!active)return
    if(owner){finishPlayback?.();finishPlayback=null}
+   v.playerReset?.()
    v.pause()
    waiting.clear();failures.clear()
    for(const id of peers.keys())drop(id)
@@ -565,7 +566,7 @@ function openSession(ws,room,file,film,audio){
     case 'chat':state.messages.push(line(m));state.messages=state.messages.slice(-50);break
     case 'reaction':state.reactions=[{...m,id:++nextReaction}];break
     case 'paused':
-     if(!owner){Object.assign(room,{paused:m.value,time:m.time,rate:m.rate,seek:m.seek});last=performance.now();follow()}
+     if(!owner){v.playerClock?.(m);Object.assign(room,{paused:m.value,time:m.time,rate:m.rate,seek:m.seek});last=performance.now();follow()}
      return
     case 'call_joined':callJoin?.({id:m.id,ice:room.ice});return
     case 'call_error':callJoin?.({full:true});return
@@ -627,7 +628,7 @@ function openSession(ws,room,file,film,audio){
      change.onclick=()=>pickNextMovie(state.title,alerts,ws.changeMovie)
      $('#inviteRow').append(change,minimize)
      function clock(e){
-       if(active)send({kind:'paused',value:v.paused||v.readyState<3,time:v.currentTime,rate:v.playbackRate,seek:e?.type==='seeked'})
+       if(active)send({kind:'paused',value:v.paused||v.readyState<3,time:v.currentTime,duration:Number.isFinite(v.duration)?v.duration:0,rate:v.playbackRate,seek:e?.type==='seeked'})
      }
      ws.clock=clock
      for(const type of ['play','playing','pause','waiting','seeked','ratechange','ended'])v.addEventListener(type,clock)

@@ -92,7 +92,11 @@ with sync_playwright() as pw:
         h.click('#requests button')
         g.wait_for_selector('.screening')
         guests.append(g)
-    h.eval_on_selector('.picture video','v=>v.play()')
+    assert h.locator('.timeline').is_enabled()
+    for g in guests:
+        assert g.locator('.timeline').is_disabled()
+        assert g.locator('[data-act=next]').count()==0
+    h.click('[data-act=play]')
     for g in guests:
         g.wait_for_function("document.querySelector('video').currentTime>.2")
     g=guests[0]
@@ -113,6 +117,13 @@ with sync_playwright() as pw:
       fake.post('start',fake.metadata)}""")
     g.wait_for_function("window.rejected==='denied'")
     assert h.locator('#people>div').count()==4
+    h.click('[data-act=next]')
+    for guest in guests:
+        guest.wait_for_function("Math.abs(document.querySelector('video').currentTime-23)<0.3")
+    h.click('[data-act=settings]')
+    h.select_option('.captionStyles label:first-child select','6')
+    h.click('.playerPane button[aria-label=Done]')
+    assert h.eval_on_selector('video',"v=>v.style.getPropertyValue('--sub-size')==='6'")
     # Use the real Chromium video sender with a controlled connection failure.
     h.evaluate("""()=>{
       window.offers=0
