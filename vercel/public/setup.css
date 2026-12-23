@@ -1,0 +1,48 @@
+dialog:has(.hostName){
+ --edge:clamp(17px,5vw,28px);--muted:#a7aab5;
+ width:min(455px,94vw);padding:0 var(--edge) 21px;
+ max-height:94dvh;background:#121317;border:1px solid #ffffff24;border-radius:23px;
+ box-shadow:0 26px 80px #000b;scrollbar-width:thin;color-scheme:dark
+}
+dialog:has(.hostName)::backdrop{background:#030407bf;backdrop-filter:blur(7px)}
+dialog:has(.hostName)>div:first-child{
+ margin:0 calc(-1 * var(--edge));height:118px;position:relative;
+ background:linear-gradient(0deg,#121317 0%,transparent 72%),linear-gradient(90deg,#121317 36%,#121317cf 51%,#191e2e38 88%),url(/hero.jpg) 110% 39%/68% auto no-repeat;
+ align-items:flex-end;padding:0 var(--edge) 17px
+}
+dialog:has(.hostName) #heading{font:normal clamp(26px,7.7vw,34px)/1.05 Georgia,serif;letter-spacing:-1.1px;margin:0;text-shadow:0 2px 8px #0009}
+dialog:has(.hostName) #heading:before{content:"PRIVATE SCREENING";display:block;font:600 10px Arial;letter-spacing:1.8px;color:#d3d6df;margin-bottom:11px}
+dialog:has(.hostName) #closeDialog{position:absolute;right:13px;top:13px;width:33px;height:33px;justify-content:center;padding:0;border-radius:50%;background:#121317a8;border:1px solid #ffffff40;font-size:14px}
+dialog:has(.hostName) #serverMode{gap:9px;font:14px Arial,sans-serif}
+#serverMode:has(.hostName) div{margin:0;flex-wrap:nowrap;gap:10px}
+#serverMode:has(.hostName) svg{width:17px;height:17px;flex:none;stroke-width:1.7}
+#serverMode:has(.hostName) label[for],#serverMode legend{font:600 13px Arial;color:#ececf0;letter-spacing:.1px;margin:0;padding:0}
+#serverMode .hostName,#serverMode .sourceRow{position:relative;border-radius:11px;background:#1e2026;border:1px solid #ffffff18;color:#c9cbd4}
+#serverMode .hostName svg{position:absolute;left:13px;pointer-events:none}
+#serverMode .sourceRow svg{position:absolute;right:12px;pointer-events:none}
+#serverMode .hostName #nick,#serverMode #libraryFilm{appearance:none;border:0;background:transparent;margin:0;padding:0 36px 0 13px;height:43px;color:#fff;font:15px Arial;border-radius:10px;min-width:0;text-overflow:ellipsis}
+#serverMode .hostName #nick{padding-left:40px;font-size:16px}
+#serverMode #libraryFilm option{background:#1e2026}
+#serverMode:has(.hostName) .sourceHead{justify-content:space-between;margin-top:9px}
+#serverMode .sourceHead a{display:flex;align-items:center;gap:6px;font-size:12px;color:#bdc3d3;text-decoration:none}
+#serverMode #fileTile{position:relative;cursor:pointer;border:1px dashed #666b77;background:#ffffff03;min-height:52px;padding:10px 14px;border-radius:11px;flex-wrap:nowrap;color:#dadde6}
+#serverMode #fileTile.picked{border-style:solid}
+#serverMode #movie{position:absolute;inset:0;height:100%;opacity:0;margin:0;cursor:pointer}
+#fileName{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#serverMode fieldset{margin:10px 0 0;padding:0;border:0;min-width:0}
+#serverMode legend span{color:var(--muted);font-weight:400;margin-left:3px}
+#serverMode:has(.hostName) .qualityGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+#serverMode .qualityGrid label{position:relative;cursor:pointer;border:1px solid #ffffff17;background:#1b1c22;border-radius:11px;padding:11px 0;display:block;text-align:center;font:600 13px Arial;color:#c4c5ce}
+#serverMode .qualityGrid input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
+#serverMode .qualityGrid label:has(:checked){background:#e4e9ff17;color:#fff;border-color:#d3d8e8}
+#serverMode label:has(:focus-visible){outline:2px solid #c5cce2;outline-offset:2px}
+#serverMode:has(.hostName) small{display:block;color:var(--muted);font:12px/1.25 Arial;letter-spacing:0;margin-top:4px}
+#serverMode #syncPolicy{justify-content:space-between;flex-wrap:nowrap;margin:9px 0 2px;cursor:pointer}
+#serverMode #allowCopy{appearance:none;margin:0;background:#393c46;width:40px;height:24px;border-radius:20px;border:0;cursor:pointer;padding:3px}
+#allowCopy:before{content:"";display:block;width:18px;height:18px;border-radius:50%;background:#fff}
+#serverMode #allowCopy:checked{background:#cdd4e6}
+#allowCopy:checked:before{background:#17181c;transform:translateX(16px)}
+#serverMode .tips summary{font:12px Arial;color:var(--muted);cursor:pointer}
+#serverMode:has(.hostName) #enter{width:100%;height:46px;gap:10px;border-radius:12px;font-size:15px;margin-top:6px}
+#serverMode:has(.hostName) #enter:disabled{opacity:.65}
+@media(max-height:700px){dialog:has(.hostName)>div:first-child{height:92px}dialog:has(.hostName) #serverMode{gap:7px}}

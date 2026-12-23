@@ -22,12 +22,19 @@ function rooms(selected){
  <details id="syncChoice" hidden><summary>Sync my own copy</summary>
  <p>Optional. Choose the same movie to save bandwidth, or leave this empty to stream.</p>
  <input type="file" id="localCopy" aria-label="Local movie" accept="video/*"></details>`:
- `<label for="nick">Host name</label><input id="nick" placeholder="Your name" aria-label="Your name" maxlength="24">
- <label for="libraryFilm">Movie source</label><select id="libraryFilm" aria-label="Choose movie"><option value="">Choose a movie file</option><option value="demo">Try the test clip</option></select>
- <input type="file" id="movie" accept="video/*">
- <label for="quality">Stream quality per guest</label><select id="quality" aria-label="Upload per guest"><option value="850000">Balanced · up to 850 kbps per guest</option><option value="400000">Data saver · up to 400 kbps per guest</option><option value="2400000">High · up to 2.4 Mbps per guest</option></select>
- <label id="syncPolicy"><input type="checkbox" id="allowCopy">Allow friends with the same file to sync a local copy</label>
- <p>Use desktop Chrome for hosting. Video goes directly to approved friends. Share only movies you can distribute. <a href="tab.html">Share a tab instead</a></p>`}
+ `<label for="nick">Host name</label>
+ <div class="hostName"><i data-lucide="user-round"></i><input id="nick" placeholder="Your name" maxlength="24"></div>
+ <div class="sourceHead"><label for="libraryFilm">Movie</label><a href="/tab"><i data-lucide="monitor-up"></i>Share a tab</a></div>
+ <div class="sourceRow"><select id="libraryFilm" aria-label="Movie source"><option value="">From this device</option><option value="demo">Try the test clip</option></select><i data-lucide="chevron-down"></i></div>
+ <label id="fileTile"><i data-lucide="film"></i><span id="fileName">Choose a movie file</span><i data-lucide="plus"></i><input type="file" id="movie" accept="video/*"></label>
+ <fieldset><legend>Stream quality <span>per guest</span></legend>
+ <div class="qualityGrid">
+ <label><input type="radio" name="rate" value="400000">Data saver<small>400 kbps</small></label>
+ <label><input type="radio" name="rate" value="850000" checked>Balanced<small>850 kbps</small></label>
+ <label><input type="radio" name="rate" value="2400000">High<small>2.4 Mbps</small></label>
+ </div></fieldset>
+ <label id="syncPolicy"><span>Local sync<small>Let guests play their own copy</small></span><input type="checkbox" id="allowCopy" role="switch"></label>
+ <details class="tips"><summary>Hosting tips</summary><p>Use Chrome on a computer and keep this tab open. Each guest uses some of your upload speed. Share only movies you have permission to stream.</p></details>`}
  <div class="buttons"><button id="enter">${guest?'Join server':'Create server'}</button></div><p id="status" role="status"></p></section>`)
  if(guest){
    modal.classList.add('invited')
@@ -62,11 +69,18 @@ function rooms(selected){
    }
  }else{
    $('#nick').value=profile
+   $('#movie').onchange=()=>{
+     const file=$('#movie').files[0]
+     $('#fileName').textContent=file?.name||'Choose a movie file'
+     $('#fileTile').classList.toggle('picked',!!file)
+   }
+   $('#enter').insertAdjacentHTML('beforeend','<i data-lucide="arrow-right"></i>')
+   lucide.createIcons()
    const list=$('#libraryFilm')
    films.forEach(f=>list.add(new Option(f.title,f.id)))
    list.value=selected?.id||''
    list.onchange=()=>{
-     $('#movie').hidden=!!list.value
+     $('#fileTile').hidden=!!list.value
      $('#syncPolicy').hidden=list.value==='demo'
    }
    list.onchange()
@@ -94,7 +108,7 @@ function rooms(selected){
    const demo=choice==='demo'
    const file=guest?(allowCopy?$('#localCopy').files[0]:null):demo?{name:'Test clip',src:'Room-test.webm',size:0}:film?.file||$('#movie').files[0]
    if(!guest&&!file){note.textContent='Choose a movie or the test clip.';return}
-   const bitrate=Number($('#quality')?.value)
+   const bitrate=Number($('input[name=rate]:checked')?.value)
    btn.disabled=true;note.textContent='Connecting…'
    const me=crypto.randomUUID(),host=target||me
    const peer=new Peer(me,{config:{iceServers:ice}})
