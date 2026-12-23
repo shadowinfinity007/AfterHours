@@ -1,4 +1,5 @@
 //! AfterHours online. Serve a fixed UI and broker connections. Movie bytes come only from consenting host browsers.
+mod library;
 mod party;
 
 use axum::{
@@ -66,9 +67,11 @@ async fn socket(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUp
     let origin = headers.get(header::ORIGIN).and_then(|s| s.to_str().ok());
     // Optional local dashboard, never a wildcard origin.
     if origin != Some(app.origin.as_str())
-        && !(origin == Some("http://127.0.0.1:8772")
-            && (app.origin.starts_with("http://")
-                || env::var("ALLOW_LOCAL_DASHBOARD").as_deref() == Ok("1")))
+        && !(matches!(
+            origin,
+            Some("http://127.0.0.1:8772" | "http://127.0.0.1:8787")
+        ) && (app.origin.starts_with("http://")
+            || env::var("ALLOW_LOCAL_DASHBOARD").as_deref() == Ok("1")))
     {
         eprintln!(
             "WebSocket rejected: origin mismatch; expected {}, received {:?}",
@@ -117,6 +120,14 @@ async fn home(State(app): State<Arc<App>>) -> Html<String> {
             "data-relay=\"0\""
         },
     );
+    let mut html = html;
+    if env::args_os().nth(1).is_some() {
+        let mut extra = String::from("data-native=1");
+        if let Ok(url) = env::var("ROOM_SERVER") {
+            extra.push_str(&format!(" data-server=\"{}\"", url.trim_end_matches('/')));
+        }
+        html = html.replace("data-calls=", &format!("{extra} data-calls="));
+    }
     Html(html.replace(
         "data-calls=\"0\"",
         if app.calls {
@@ -240,8 +251,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(move || async move { ([(header::CONTENT_TYPE, "image/jpeg")], data) }),
         );
     }
+    let mut args = env::args_os().skip(1);
+    if let Some(flag) = args.next() {
+        if flag != "--movies" || !local {
+            return Err("Use --movies DIRECTORY on a local server only".into());
+        }
+        let dir = args.next().ok_or("Specify your Movies directory")?;
+        if args.next().is_some() {
+            return Err("Quote the directory path".into());
+        }
+        if let Ok(url) = env::var("ROOM_SERVER") {
+            let host = url
+                .trim_end_matches('/')
+                .strip_prefix("https://")
+                .ok_or("ROOM_SERVER must be HTTPS")?;
+            if host.is_empty()
+                || !host
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b".-:".contains(&c))
+            {
+                return Err("Use a plain HTTPS origin".into());
+            }
+        }
+        router = library::install(router, &origin, dir.into())?;
+    }
     let listener = TcpListener::bind((addr, port)).await?;
-    if local {
+    if local && env::args_os().nth(1).is_some() {
+        println!("Open the private owner link above. Share only an invite from inside a room.");
+    } else if local {
         println!("Local test only. Open on this laptop:\n{origin}/");
     } else {
         println!("Ready behind an HTTPS proxy for {origin}. Room creation requires the host key.");

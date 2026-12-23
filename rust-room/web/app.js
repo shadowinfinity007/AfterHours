@@ -16,7 +16,7 @@ function clean(){
 }
 modal.onclose=()=>{if(!modal.open&&!returnRoom)clean()}
 $('#closeDialog').onclick=()=>modal.close()
-$('#refreshFilms').onclick=refreshFilms
+$('#refreshFilms').onclick=()=>refreshFilms(true)
 // While minimized the live player still owns the dialog. Bring it back
 // before opening a different movie, so browsing cannot silently end a room.
 document.addEventListener('click',ev=>{
@@ -57,7 +57,8 @@ function jfBookmark(f,btn){
  else btn.textContent=marked?'Remove from list':'Save to list'
  btn.onclick=()=>{
    saved=marked?saved.filter(id=>id!==f.id):[...saved,f.id]
-   try{localStorage.afterhours=JSON.stringify(saved)}catch{}
+   if(nativeLibrary)persist({id:f.id,saved:saved.includes(f.id)})
+   else try{localStorage.afterhours=JSON.stringify(saved)}catch{}
    jfBookmark(f,btn)
    if(f===featured&&btn.id==='save')jfBookmark(f,$('main button:last-child'))
  }
@@ -71,38 +72,58 @@ function jfCards(node,items){
  if(!items.length)node.textContent='No matching films.'
 }
 async function solo(film,restart=false){
- show(film.title,'<video controls playsinline></video><p id="status">Connecting to Jellyfin…</p>')
+ show(film.title,'<video controls playsinline></video><p id="status">Opening movie…</p>')
  const player=$('video'),note=$('#status')
- const error=()=>note.textContent='Can’t play this file directly. Check Jellyfin or try a browser-compatible MP4.'
+ const error=()=>note.textContent='Can’t play this file directly. Try Prepare MP4 in movie details or choose a compatible file.'
  try{
    const {src}=await api('solo',{admin,item:film.id})
    if(!player.isConnected)return
    player.onerror=error
-   player.onloadedmetadata=()=>note.textContent='Direct play · Jellyfin'
+   player.onloadedmetadata=()=>note.textContent='Direct play'
    finishPlayback=rememberPlayback(player,film,restart)
-   trackControls(player,src,{onAudio:alt=>note.textContent=alt?'Jellyfin · Alternate audio':'Direct play · Jellyfin'})
+   trackControls(player,src,{onAudio:alt=>note.textContent=alt?'Alternate audio':'Direct play'})
    player.src=src
    player.play().catch(()=>{if(!player.error)note.textContent='Press play to start.'})
  }catch{error()}
 }
-async function refreshFilms(){
+async function refreshFilms(refresh=false){
  const note=$('#jfNote')
- note.textContent='Connecting to your library…'
+ if(!lastCatalog||refresh)note.textContent='Connecting to your library…'
  try{
-   const result=await api('catalog',{admin})
+   const result=await api('catalog',{admin,refresh})
+   if(nativeLibrary){
+     const signature=JSON.stringify(result)
+     if(!refresh&&signature===lastCatalog)return
+     lastCatalog=signature
+   }
    if(result===null){$('#jfBar').hidden=true;return}
-   if(!result.length){note.textContent='No Jellyfin movies found. Check your library permissions.';return}
+   if(!result.length){
+     note.textContent='No films yet. Add a video to the folder and refresh.'
+     if(nativeLibrary){
+       clearInterval(rotation);featured=null;films=[];$('#slider')?.remove()
+       $('h1').textContent='Your library'
+       $('main small').textContent='AFTERHOURS'
+       $('main p').textContent='Drop a movie in your selected folder to get started.'
+       $('main span').textContent='';$('main mark').hidden=true
+       $('#heroBackdrop').style.setProperty('--art','none')
+       $('body>article').replaceChildren();$('#collections').replaceChildren();$('#resumeRow').replaceChildren()
+       $('main button').onclick=()=>rooms();$('main button:nth-child(2)').onclick=play
+       $('main button:nth-child(2)').textContent='Play solo';$('main button:last-child').hidden=true;$('h1').onclick=null
+     }
+     return
+   }
+   $('main button:last-child').hidden=false
    films=result
    document.body.classList.add('jf')
    buildDashboard()
-   note.textContent='Jellyfin · '+films.length+(films.length===1?' film':' films')
- }catch{note.textContent='Jellyfin unavailable. '+(films.length?'Showing last loaded titles.':'Local files are available.')}
+   note.textContent=(nativeLibrary?'On this laptop':'Jellyfin')+' · '+films.length+(films.length===1?' film':' films')
+ }catch{note.textContent='Library unavailable. '+(films.length?'Showing last loaded titles.':'Local files are available.')}
 }
 
 function library(list=false){
  show(list?'My list':'Library','<div><input placeholder="Search films" aria-label="Search films"><button data-action="play">Open video</button></div><article></article>')
  const input=$('dialog input')
- input.oninput=()=>films.length?jfCards($('dialog article'),films.filter(f=>(!list||saved.includes(f.id))&&f.title.toLowerCase().includes(input.value.toLowerCase()))):cards($('dialog article'),(list?saved:titles.map((_,i)=>i)).filter(i=>titles[i].toLowerCase().includes(input.value.toLowerCase())))
+ input.oninput=()=>films.length||nativeLibrary?jfCards($('dialog article'),films.filter(f=>(!list||saved.includes(f.id))&&f.title.toLowerCase().includes(input.value.toLowerCase()))):cards($('dialog article'),(list?saved:titles.map((_,i)=>i)).filter(i=>titles[i].toLowerCase().includes(input.value.toLowerCase())))
  input.oninput();input.focus()
 }
 function save(i){
@@ -121,7 +142,40 @@ async function api(path,data){
  return r.json()
 }
 const entry=new URLSearchParams(location.hash.slice(1))
-const admin=entry.get('owner')
+const nativeLibrary=config.native==='1'&&!entry.has('join')
+let admin=entry.get('owner')
+let profile='Stark',lastCatalog=''
+if(nativeLibrary){
+ try{
+   if(admin)sessionStorage.nativeOwner=admin
+   else admin=sessionStorage.nativeOwner
+   profile=localStorage.ahProfile||profile
+ }catch{}
+ if(entry.has('owner'))history.replaceState(null,'',location.pathname)
+}
+function persist(change){
+ api('personal',{admin,profile,...change}).catch(()=>$('#jfNote').textContent='Could not save changes. Reopen the owner link.')
+}
+async function nativeStart(){
+ const note=$('#jfNote')
+ try{
+   const data=await api('personal',{admin,profile})
+   saved=data.saved;historyMap=data.history
+   const picker=element('select','');picker.id='profile';picker.setAttribute('aria-label','Viewer profile')
+   for(const name of data.profiles)picker.add(new Option(name,name,false,name===profile))
+   picker.add(new Option('＋ New profile',''))
+   picker.onchange=()=>{
+     const name=picker.value||prompt('Profile name')?.trim().slice(0,20)
+     if(!name){picker.value=profile;return}
+     localStorage.ahProfile=name;location.reload()
+   }
+   const credits=element('button','','Credits')
+   credits.onclick=()=>show('Credits','<p>Movie information and artwork when enabled</p><img width="124" src="/tmdb.svg" alt="TMDB"><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>Icons by Lucide. Video streaming support by hls.js.</p>')
+   note.after(picker,credits)
+   await refreshFilms(true)
+   setInterval(()=>{if(!document.hidden&&!modal.open&&!returnRoom)refreshFilms()},15000)
+ }catch{note.textContent='Reopen the current private owner link from the terminal.'}
+}
 function attachVideo(v,file){
  if(!file)return
  if(url)URL.revokeObjectURL(url)
@@ -296,5 +350,5 @@ action($('main button'),rooms);action($('main button:nth-child(2)'),()=>play())
 action($('main button:last-child'),()=>{save(6);library(true)})
 lucide.createIcons()
 if(saved.includes(6))$('main button:last-child svg').setAttribute('fill','white')
-if(admin){$('#jfBar').hidden=false;refreshFilms()}
+if(admin){$('#jfBar').hidden=false;nativeLibrary?nativeStart():refreshFilms()}
 if(entry.has('join'))rooms()

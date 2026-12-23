@@ -75,7 +75,7 @@ try:
   until(g,v+'.readyState>=2')
   print('handoff OK')
   a.set_input_files('#replaceMovie',clip)
-  until(g,v+'.currentTime<1')
+  until(g,v+'.currentTime<1 && '+v+'.readyState>=2')
   a.click('#closeDialog')
   g.wait_for_selector('#status:has-text("ended")')
   print('replacement and close OK')

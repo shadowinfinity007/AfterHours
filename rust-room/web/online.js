@@ -1,7 +1,7 @@
 // One Rust socket per watch party. Library lookups stay at the local dashboard.
 const config=document.querySelector('meta[data-relay]').dataset
 const broker=config.server||location.origin
-const formatOf=file=>/\.webm$/i.test(file.name)?'video/webm':/\.(mp4|m4v)$/i.test(file.name)?'video/mp4':file.type
+const formatOf=file=>file.src?file.type:/\.webm$/i.test(file.name)?'video/webm':/\.(mp4|m4v)$/i.test(file.name)?'video/mp4':file.type
 let pendingSocket
 function rooms(selected){
  if(returnRoom)return returnRoom()
@@ -68,7 +68,7 @@ function rooms(selected){
        const size=Number(r.headers.get('Content-Range')?.split('/')[1])
        file.type=r.headers.get('Content-Type')?.split(';')[0]
        await r.body?.cancel()
-       if(r.status!==206||!Number.isSafeInteger(size)||!size)throw Error('This Jellyfin file needs direct mode.')
+       if(r.status!==206||!Number.isSafeInteger(size)||!size)throw Error('Try direct mode or Prepare MP4 in movie details.')
        file.size=size
      }
    }
@@ -122,7 +122,7 @@ function openSession(ws,room,file,film,audio){
    if(!active||ws.readyState!==1)return false
    ws.send(JSON.stringify(m));return true
  }
- function problem(text){status.textContent=text;if(!owner)retry.hidden=false}
+ function problem(text){if(!active)return;status.textContent=text;if(!owner)retry.hidden=false}
  function follow(){
    if(owner||!active||v.switchingTrack)return
    if(relay){
@@ -272,7 +272,7 @@ function openSession(ws,room,file,film,audio){
    active=false;clearInterval(beat);chunks.clear()
    for(const id of peers.keys())drop(id)
    shared?.stop();audio?.close().catch(()=>{})
-   ws.close();v.pause();v.srcObject=null
+   ws.close();v.pause();v.disposeTracks?.();v.srcObject=null;v.removeAttribute("src");v.load()
  }
  function changed(src){
    if(owner&&nextMovie){

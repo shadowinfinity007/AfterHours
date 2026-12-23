@@ -120,7 +120,7 @@ function trackControls(video, src, hooks={}) {
       video.switchingTrack=false
       changing=false
       if(subs.value)applySubs()
-      announce(failed?'Alternate audio unavailable. Check Jellyfin remux and transcoding permissions.':'')
+      announce(failed?'Alternate audio unavailable. Check the media server or FFmpeg.':'')
       hooks.onAudio?.(Boolean(selected))
       if(hooks.sync)hooks.sync()
       else if(resume)video.play().catch(()=>announce('Press play to resume.'))
@@ -152,7 +152,7 @@ function trackControls(video, src, hooks={}) {
       const list=Array.from(video.audioTracks||[])
       audio.replaceChildren(new Option('Original audio',''))
       if(!list.length){
-        audioHint('Open a Jellyfin movie for track choices')
+        audioHint('Open a library movie for track choices')
         summary.textContent='Local file · Use Add audio file to play a separate soundtrack.'
         return
       }
@@ -168,10 +168,10 @@ function trackControls(video, src, hooks={}) {
   async function refresh(){
     if(disposed||changing||retry.disabled)return
     retry.disabled=true
-    summary.textContent='Checking Jellyfin for audio and subtitles…'
+    summary.textContent='Checking library for audio and subtitles…'
     if(!loaded){
       audio.replaceChildren(new Option('Original audio',''))
-      audioHint('Checking Jellyfin…')
+      audioHint('Checking library…')
     }
     loadController=new AbortController()
     const deadline=setTimeout(()=>loadController.abort(),25000)
@@ -205,7 +205,7 @@ function trackControls(video, src, hooks={}) {
       subs.value=sub
       if(subs.selectedIndex===-1){subs.value='';clearCaption()}
       const info=count===0?'No audio details returned':count===1?'Only one audio track reported for this version':count+' audio tracks'
-      summary.textContent='Jellyfin · '+info+' · '+(textCount?textCount+' text subtitle'+(textCount===1?'':'s'):'No text subtitles. Load an SRT or VTT.')
+      summary.textContent='Library · '+info+' · '+(textCount?textCount+' text subtitle'+(textCount===1?'':'s'):'No text subtitles. Load an SRT or VTT.')
       loaded=true
     }catch{
       if(disposed)return
@@ -213,7 +213,7 @@ function trackControls(video, src, hooks={}) {
         audio.replaceChildren(new Option('Original audio',''))
         audioHint('Track lookup failed · Retry below')
       }
-      summary.textContent=loaded?'Could not refresh. Keeping your last track list.':'Could not read Jellyfin tracks. Original audio still works. Try again below.'
+      summary.textContent=loaded?'Could not refresh. Keeping your last track list.':'Could not read library tracks. Original audio still works. Try again below.'
     }finally{
       clearTimeout(deadline)
       retry.disabled=false

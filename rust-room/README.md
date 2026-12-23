@@ -1,8 +1,28 @@
-# AfterHours · Rust integration preview
+# AfterHours · Native movie library
+
+The Rust server can now manage the movie library itself. Jellyfin is optional. The Linux x86-64 archive includes a compiled executable. The source build uses Rust 1.91.1 or newer, a C compiler and Cargo. Run `cargo build --release --locked` from rust-room.
+
+## First run
+
+1. Run `sh start.sh`. Paste the full path to the folder you already use for movies, without quotes. Press Enter for the suggested folder. If ~/Movies does not exist the default folder contains a silent test clip. You can also run `./afterhours-online --movies "/path/to/Movies"`.
+2. Open the private owner link printed by the terminal on the laptop. Keep it private. A fresh token is created each time. Stop the server with Ctrl+C. Movie files are read in place. Nothing needs to be copied from Jellyfin.
+3. Click a poster for details, Play solo, Watch together or Prepare MP4. For a local party, open the copied invite in another tab. The local address works only on this laptop.
+4. FFmpeg and ffprobe on PATH enable automatic movie stills, embedded audio and subtitle inspection, text subtitle conversion and Prepare MP4. To check, run `ffmpeg -version` and `ffprobe -version`. Restart after installing. Direct browser playback can work without them. Use trusted media files.
+
+## Library and privacy
+
+- The server scans the selected directory recursively, skips hidden files and symlinks, and checks again after background processing. Refresh library forces a scan. New artwork can take time on large libraries. Use a dedicated media folder.
+- Suggested naming is Film Title (2024).mp4. Keep same-name .jpg, -poster.jpg, -fanart.jpg or -backdrop.jpg images alongside it. Each movie can also have its own directory with poster.jpg and fanart.jpg. Local artwork takes priority. Without artwork the server tries a frame from the movie. Same-name .srt and .vtt files, including .en.srt, are detected.
+- To enable optional TMDB metadata, provide a TMDB API read access token in TMDB_TOKEN and install curl. In Bash use `read -rs -p 'TMDB token ' TMDB_TOKEN; export TMDB_TOKEN; sh start.sh; unset TMDB_TOKEN`. This sends title and optional year queries to TMDB. Exact, unambiguous matches can add art, cast, ratings and descriptions. See Credits in the dashboard. The server does not need these credentials for offline use.
+- SQLite, artwork and prepared MP4 files live in ~/.local/share/afterhours by default. Override with AFTERHOURS_DATA outside your movie folder. Progress and My List are separate per local profile. Profiles are convenience settings, not password-protected accounts. History is keyed by the original path. Moving files or switching from Jellyfin starts new history.
+- Start with a browser-compatible MP4 or WebM. For incompatible files Prepare MP4 creates a separate H.264/AAC copy. Allow time and enough free disk space. Wait for completion before starting the room. Alternate audio uses CPU-intensive on-demand 6-second HLS segments. Image subtitles are unsupported. The original stays untouched.
+- Public hosting never enables a directory scan. To use an already deployed compatible broker with a native laptop library, run `ROOM_SERVER=https://your-host.example sh start.sh` on the default port 8787. On the hosted server set ALLOW_LOCAL_DASHBOARD=1, ENABLE_FILE_RELAY=1 and ENABLE_CALL_RELAY=1 and use a private HOST_KEY. See hosting instructions below. Only share media you have permission to distribute.
+- Test the new path with `python3 tests/native.py` and `python3 tests/multi.py` after a debug build with FFmpeg and Playwright installed.
+
 
 This combines the web-development dashboard and player (229bcd8) with the rust-v08 server and direct video signaling (78af2bc). The original Python party server and Vercel tab-sharing experiment are separate. This build shares the selected movie. There is no screen picker.
 
-## Try locally on Linux
+## Optional Jellyfin fallback and standalone file mode
 
 From the extracted Linux x86-64 bundle run `python3 host.py --jellyfin`. Enter your Jellyfin account for the local service at 127.0.0.1:8096. Open the private owner link printed by the helper. Do not share that address or a screenshot containing its token. Keep the terminal open. Ctrl+C ends the test. The owner dashboard uses 127.0.0.1:8772. Existing progress stored only in a browser on a different port does not transfer.
 

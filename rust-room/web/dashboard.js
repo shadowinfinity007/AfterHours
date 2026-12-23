@@ -34,7 +34,8 @@ function rememberPlayback(video,f,restart){
     if(time<3&&!video.ended&&restart!==true)return
     if(video.ended||time<3||total-time<=Math.min(60,total*.05))historyMap[f.id]={updated:Date.now()}
     else historyMap[f.id]={time,total,updated:Date.now()}
-    try{localStorage.setItem(historyKey,JSON.stringify(historyMap))}catch{}
+    if(nativeLibrary)persist({id:f.id,progress:historyMap[f.id]})
+    else try{localStorage.setItem(historyKey,JSON.stringify(historyMap))}catch{}
     last=Date.now()
   }
   video.addEventListener('loadedmetadata',()=>{
@@ -58,7 +59,7 @@ function renderProgress(){
   row.hidden=false
   if(!items.length){
     row.append(element('h2','','Continue watching'),element('p','emptyHistory',
-      'Play a Jellyfin movie solo or host a room. After a few seconds, your place will appear here.'))
+      'Play a library movie solo or host a room. After a few seconds, your place will appear here.'))
   }
   if(items.length){
     const rail=element('div','continueRail')
@@ -108,6 +109,18 @@ function jfDetails(f){
     $('#single').after(restart)
   }
   jfBookmark(f,$('#save'))
+  if(nativeLibrary&&!f.prepared){
+    const prepare=element('button','','Prepare MP4')
+    prepare.onclick=async()=>{
+      if(!confirm('Create a compatible MP4 copy? This can take a while and uses extra disk space. Your original stays unchanged.'))return
+      prepare.disabled=true;prepare.textContent='Converting…'
+      try{
+        await api('prepare',{admin,item:f.id})
+        f.prepared=true;prepare.textContent='MP4 ready'
+      }catch{prepare.textContent='Check FFmpeg and disk space · Retry';prepare.disabled=false}
+    }
+    $('.filmButtons').append(prepare)
+  }
 }
 function pickSlide(i){
   slideIndex=(i+slides.length)%slides.length
@@ -138,7 +151,7 @@ function pickSlide(i){
   document.querySelectorAll('.slideDot').forEach((dot,j)=>dot.setAttribute('aria-pressed',j===slideIndex))
 }
 function buildDashboard(){
-  restoreHistory()
+  if(!nativeLibrary)restoreHistory()
   clearInterval(rotation)
   $('#slider')?.remove()
   slides=films.filter(f=>f.backdrop).slice(0,5)

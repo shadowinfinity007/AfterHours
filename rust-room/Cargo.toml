@@ -6,6 +6,9 @@ rust-version = "1.88"
 publish = false
 
 [dependencies]
+rusqlite = { version="0.32", features=["bundled"] }
+tower-http = { version="0.6", features=["fs"] }
+tower = { version="0.5", features=["util"] }
 axum = { version = "0.8", default-features = false, features = ["json","tokio","http1","ws"] }
 tokio = { version="1", features=["rt-multi-thread","macros","net","time","fs","sync","signal"] }
 futures-util = {version="0.3",default-features=false,features=["std"]}
