@@ -1,5 +1,5 @@
 //! Each guest has a separate short-lived URL, valid only while joined.
-//! Read the requested slice from the host's browser on demand, with backpressure.
+//! Read the requested slice from the active source's browser on demand, with backpressure.
 use super::*;
 use axum::{
     body::{Body, Bytes},
@@ -82,7 +82,7 @@ async fn part(app: &App, room: &str, key: &str, offset: u64, len: u64) -> Option
         }
         let tag = random_id();
         let request = json!({"kind":"read","offset":offset,"length":len,"tag":tag});
-        r.people.get(&r.host)?.try_send(request.to_string()).ok()?;
+        r.people.get(r.movie.source.as_ref()?)?.try_send(request.to_string()).ok()?;
         relay.pending.insert(tag, (len as usize, tx));
     }
     timeout(Duration::from_secs(25), rx).await.ok()?.ok()
@@ -137,7 +137,7 @@ pub async fn video(
             let len = (last - at + 1).min(BLOCK);
             let bytes = part(&app, &code, &key, at, len)
                 .await
-                .ok_or_else(|| std::io::Error::other("Host unavailable"))?;
+                .ok_or_else(|| std::io::Error::other("Source unavailable"))?;
             Ok(Some((bytes, (app, code, key, at + len))))
         },
     );

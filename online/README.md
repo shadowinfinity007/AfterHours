@@ -31,11 +31,15 @@ Tap the viewer count for the roster. Invite copies the link. Tap a caller name f
 
 On Windows x64 run `./online/bin/afterhours-online.exe` from the extracted folder or build the source below. Local preview links work only on the same computer. Rebuild the hosted app to use the changes on your phone. Keep bin out of Git.
 
-## Host-only playback
+## Sharing playback controls
 
-In a room, the host can play, pause, drag the timeline or use **Jump**. Enter seconds, mm:ss or h:mm:ss, then use Enter or the button. For example, 0:16 jumps to 16 seconds. Guests have a read-only time display, local sound and fullscreen. If a browser asks to allow playback, that action follows the current host state. Solo playback retains its normal controls.
+The host can tap the viewer count, choose a guest, check individual permissions and select **Save permissions**. Guests can use **Request control** in the viewer list. The request grants nothing by itself. Permissions start off and expire when that connection leaves or rejoins. Use **Revoke all** to clear them sooner.
 
-The server accepts shared playback changes only from the socket that created the room. The guest UI follows that clock even after local media-key events. This does not prevent someone with access to the movie bytes from playing a separate copy.
+- **Play and pause**, **Skip 10 seconds**, **Jump to a timestamp** and **Change playback speed** are independent. Guests use the **Controls** button beside Ready. Sound and fullscreen remain local.
+- **Share a movie** lets the guest choose a file on their own device and press **Share movie**. The new movie starts paused at the beginning. The host can start it or grant playback separately. Keep the sharing tab open. In WebRTC mode, guest sharing requires a browser with media element capture. Use Server stream if the browser lacks that feature.
+- **Remove other guests** lets someone disconnect a guest and clear their dashboard entry. They can return with an invite. Only the original host can grant access or end the room.
+
+The original host remains in charge when someone else supplies the movie. If sharing stops, the sender disconnects or the host revokes sharing, the stream stops and chat and calls remain open. Choose a new movie in **Movie settings** or have another permitted guest share. The previous file never restarts automatically. If the host disconnects, the room closes.
 
 To upgrade from 0.4.x, stop the older process, save any changes you have made under online, and replace that folder with this release. Restart and create a fresh invite. The web files are embedded in the executable.
 
@@ -53,15 +57,15 @@ On the laptop the default port is 8787. The address 127.0.0.1 works only on this
 
 ## What goes over the network
 
-- **Server stream** supports MP4, M4V and WebM up to 100 GiB. The browser requests byte ranges, Rust requests those slices over the host WebSocket, and the host browser reads only the selected file. There is no initial whole-file upload or server-side movie file. Up to 256 KiB is requested per block. A browser can buffer ahead or request the entire film. Viewers can save a copy. The server handles the media bytes, and bandwidth grows with each viewer. No transcoding is performed. Use a file all devices can decode.
-- **WebRTC** is experimental. The host starts playback to begin capturing the movie. Guests receive live streams. Connection setup uses the Rust server. Streaming may go directly to viewers or through a configured TURN service. This mode can reveal your network address to peers. It does not automatically switch to server streaming. If a connection fails, create a fresh room using Server stream.
+- **Server stream** supports MP4, M4V and WebM up to 100 GiB. The browser requests byte ranges, Rust requests those slices over the active sender’s WebSocket, and their browser reads only the selected file. There is no initial whole-file upload or server-side movie file. Up to 256 KiB is requested per block. A browser can buffer ahead or request the entire film. Viewers can save a copy. The server handles the media bytes, and bandwidth grows with each viewer. No transcoding is performed. Use a file all devices can decode.
+- **WebRTC** is experimental. The sender’s browser captures the movie when playback starts. Other participants receive live streams. Connection setup uses the Rust server. Streaming may go directly to viewers or through a configured TURN service. This mode can reveal your network address to peers. It does not automatically switch to server streaming. If a connection fails, create a fresh room using Server stream.
 - Both modes allow one host and up to four guests. The most recent 50 text messages stay in server memory until the host leaves. A guest can rejoin an active room with the original invite. Names are self-chosen. Treat anyone with the invitation as a potential viewer.
-- Keep the host tab visible and the screen awake. A suspended host or a lost host socket can end a room. Latency and buffering can cause drift. The server-stream player checks the host clock every 750 ms during playback and corrects large differences. Guest playback positions can briefly diverge while decoding. In the WebRTC preview, seeking a paused movie may show the new frame only when playback resumes.
-- Both modes embed the same eight sample images from web/art. Rebuild after changing them. The original project credits TMDB for posters and HDQWalls for the Interstellar background. Confirm permission before public distribution. Solo playback still works. No volunteer handoff, Jellyfin integration, alternative audio tracks or account system in this preview.
+- Keep the host and sharing tabs visible and the screen awake. A suspended host or a lost host socket can end a room. Latency and buffering can cause drift. The server-stream player checks the room clock every 750 ms during playback and corrects large differences. Guest playback positions can briefly diverge while decoding. In the WebRTC preview, seeking a paused movie may show the new frame only when playback resumes.
+- Both modes embed the same eight sample images from web/art. Rebuild after changing them. The original project credits TMDB for posters and HDQWalls for the Interstellar background. Confirm permission before public distribution. Solo playback still works. Shared links use the bundled AfterHours banner. The invite code stays in the URL fragment.
 
 ## Watching together and calls
 
-- Viewers can toggle **Ready**. The ready count is informational. Only the host starts and controls the movie.
+- Viewers can toggle **Ready**. The ready count is informational. Changing the movie clears all ready states.
 - Send any of five reactions. The reaction appears briefly for everybody. Cinema mode hides chat and the viewer list only in your own tab.
 - **Join call** joins a listen-only call without requesting camera or microphone access. Select **Mic on** or **Cam on** to give the browser permission separately. Switch either off to stop that capture track. Leave call or close the room to stop all call tracks.
 - There are four call seats (including the host, if they join), independent of the five movie seats. Calls use their own WebRTC peer connections, so they work with either movie streaming mode. Call audio is separate from movie audio; adjust each caller’s volume independently. Use headphones. Click Hear audio if autoplay blocks the audio.
@@ -105,10 +109,10 @@ The optional direct argument selects WebRTC movie streaming. Test the social and
 py tests/social_browser.py ..\Movies\Room-test.webm
 ```
 
-Validation for 0.5.2-beta.1: six Rust unit tests passed. Local Chromium tests passed server-stream playback, chat, host-only seeking, ready states, reactions, cinema mode, three-person WebRTC calls with synthetic camera and microphone tracks, and device cleanup on call exit and room close. Direct WebRTC *movie* streaming did not establish a media connection in the headless test environment on either the input 0.4.3 build or this 0.5 release. Use Server stream for the first movie-plus-call test. Real calls across different networks, physical phones, Windows execution and the Docker deployment need separate verification.
+Run `py tests/controls.py` to exercise per-guest permissions, movie changes, revocation, disconnection, removal and host takeover in both modes. Optionally pass a second playable WebM file longer than 20 seconds. These tests use local Chromium and simulated device permissions. Check phone and network compatibility on real devices as well.
 
-The binary embeds web/index.html, web/app.js, web/calls.js and the Lucide icon bundle. Rebuild it after changing the UI. Source files are in src. The bin and target directories are excluded from Git.
+The binary embeds the web files and artwork. Rebuild after changing the UI.
 
 ## Connection troubleshooting (0.5)
 
-Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.2-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the rust-dev branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.
+Open `/connection-info` on the deployed site. It reports the running version, expected origin and whether relay/TURN are enabled. If the origin differs from the address bar, set PUBLIC_ORIGIN to the exact HTTPS origin and restart. If the version is not 0.5.2-beta.1, rebuild the correct commit and directory. A reachable HTTP endpoint does not establish WebSocket support. Use a persistent single-instance Docker web service with WebSocket upgrades, not a serverless function. On Render, select the auth-rejoin branch, Docker runtime, root directory online, and set PUBLIC_ORIGIN to the assigned HTTPS service URL, BIND_ALL=1 and optionally ENABLE_FILE_RELAY=1. Redeploy after setting the origin. Use /health for health checks. Keep traffic limits in mind. No HOST_KEY is required.

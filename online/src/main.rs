@@ -1,4 +1,4 @@
-//! AfterHours online. Serve a fixed UI and broker connections. Movie bytes come only from consenting host browsers.
+//! AfterHours online. Serve a fixed UI and broker connections. Movie bytes come only from consenting source browsers.
 mod party;
 mod accounts;
 
@@ -102,7 +102,7 @@ async fn protect(State(app): State<Arc<App>>, req: Request, next: Next) -> Respo
     res
 }
 
-async fn home(State(app): State<Arc<App>>) -> Html<String> {
+async fn home(State(app): State<Arc<App>>, uri: axum::http::Uri) -> Html<String> {
     let html = include_str!("../web/index.html").replace(
         "data-relay=\"0\"",
         if app.relay {
@@ -111,7 +111,10 @@ async fn home(State(app): State<Arc<App>>) -> Html<String> {
             "data-relay=\"0\""
         },
     );
-    Html(html)
+    // Use the configured public origin. Room codes stay in the browser fragment.
+    let page = if uri.path() == "/invite" { "/invite" } else { "/" };
+    Html(html.replace("__PAGE__", page).replace("__SITE__", &app.origin))
+
 }
 
 fn script(s: &'static str) -> impl IntoResponse {
@@ -179,11 +182,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut router = Router::new()
         .route("/", get(home))
         .route("/index.html", get(home))
+        .route("/invite", get(home))
+        .route("/afterhours.svg", get(|| async {
+            ([(header::CONTENT_TYPE, "image/svg+xml")], include_str!("../web/art/afterhours.svg"))
+        }))
         .route("/interface.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../web/interface.css"))
         }))
         .route("/account-config",get(accounts::config))
         .route("/ongoing",get(accounts::dashboard))
+        .route("/controls.js",get(|| async {script(include_str!("../web/controls.js"))}))
         .route("/account.js",get(|| async {script(include_str!("../web/account.js"))}))
         .route("/auth-sdk.js",get(|| async {script(include_str!("../web/auth-sdk.js"))}))
         .route("/health", get(|| async { "ok" }))
@@ -201,8 +209,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/app.js",
             get(|| async { script(include_str!("../web/app.js")) }),
         );
-    // Only embed the eight public images. No filesystem access at request time.
-    let artwork: [(&str, &'static [u8]); 8] = [
+    // Only embed public artwork. No filesystem access at request time.
+    let artwork: [(&str, &'static [u8]); 9] = [
+        ("/invite-v1.jpg", include_bytes!("../web/art/invite-v1.jpg")),
         ("/hero.jpg", include_bytes!("../web/art/hero.jpg")),
         ("/0.jpg", include_bytes!("../web/art/0.jpg")),
         ("/1.jpg", include_bytes!("../web/art/1.jpg")),

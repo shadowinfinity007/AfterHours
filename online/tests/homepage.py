@@ -19,7 +19,14 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
         try:
             assert proc.stdout.readline()
             url=f'http://127.0.0.1:{port}'
-            for n in ['hero',*range(7)]:
+            origin=env.get('PUBLIC_ORIGIN',url)
+            for path in ('/', '/invite'):
+                html=urllib.request.urlopen(url+path).read().decode()
+                assert f'property="og:image" content="{origin}/invite-v1.jpg"' in html
+                assert f'property="og:url" content="{origin}{path}"' in html
+                assert '__SITE__' not in html
+            assert urllib.request.urlopen(url+'/afterhours.svg').headers.get_content_type()=='image/svg+xml'
+            for n in ['hero','invite-v1',*range(7)]:
                 assert urllib.request.urlopen(f'{url}/{n}.jpg').read()==Path(f'web/art/{n}.jpg').read_bytes()
             for w,h in [(320,568),(360,740),(390,844),(430,932),(844,390),(1366,768)]:
                 page=browser.new_page(viewport={'width':w,'height':h},is_mobile=w<900,has_touch=w<900,

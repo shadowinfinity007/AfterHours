@@ -35,15 +35,30 @@ function filePickers(root){
  }
  lucide.createIcons();
 }
-function hostPlayer(v){
+function hostPlayer(v,remote,action){
  const frame=document.createElement('div');frame.id='hostPlayer';v.before(frame);frame.append(v);v.controls=false;
  const controls=document.createElement('div');controls.className='hostControls';controls.innerHTML='<input class="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek movie"><div class="playerActions"><button type="button" class="playToggle" aria-label="Play"><i data-lucide="play"></i></button><span class="playerTime">0:00 / 0:00</span><button type="button" class="muteToggle" aria-label="Mute"><i data-lucide="volume-2"></i></button><input class="hostVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"><button type="button" class="trackToggle" aria-label="Audio and subtitles" title="Audio and subtitles"><i data-lucide="settings"></i></button><button type="button" class="hostFull" aria-label="Fullscreen"><i data-lucide="maximize"></i></button></div>';frame.append(controls);
  const q=x=>controls.querySelector(x), play=q('.playToggle'), mute=q('.muteToggle'), seek=q('.seek'), vol=q('.hostVolume');
  const icon=(b,n,label)=>{if(b.dataset.icon===n)return;b.dataset.icon=n;b.innerHTML='<i data-lucide="'+n+'"></i>';b.setAttribute('aria-label',label);lucide.createIcons()};
  const fmt=t=>Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
- function update(){icon(play,v.paused?'play':'pause',v.paused?'Play':'Pause');icon(mute,v.muted?'volume-x':'volume-2',v.muted?'Unmute':'Mute');seek.disabled=!Number.isFinite(v.duration);seek.max=Number.isFinite(v.duration)?v.duration:1;seek.value=v.currentTime||0;vol.value=v.muted?0:v.volume;q('.playerTime').textContent=fmt(v.currentTime)+' / '+fmt(v.duration)}
+ function update(){
+   const current=remote()||v
+   icon(play,current.paused?'play':'pause',current.paused?'Play':'Pause')
+   icon(mute,v.muted?'volume-x':'volume-2',v.muted?'Unmute':'Mute')
+   seek.disabled=!Number.isFinite(current.duration)||!current.duration
+   play.disabled=current.duration===0
+   seek.max=seek.disabled?1:current.duration
+   if(!seek.matches(':active'))seek.value=current.currentTime||0
+   vol.value=v.muted?0:v.volume
+   q('.playerTime').textContent=fmt(current.currentTime)+' / '+fmt(current.duration)
+ }
+ frame.refresh=update
  for(const e of ['play','pause','timeupdate','durationchange','volumechange','loadedmetadata','emptied'])v.addEventListener(e,update);
- play.onclick=()=>v.paused?v.play().catch(()=>{}):v.pause();v.onclick=play.onclick;seek.oninput=()=>{if(Number.isFinite(v.duration))v.currentTime=Number(seek.value)};mute.onclick=()=>v.muted=!v.muted;vol.oninput=()=>{v.volume=Number(vol.value);v.muted=false};
+ play.onclick=()=>action('play',(remote()||v).paused)
+ v.onclick=play.onclick
+ seek.oninput=()=>{if(!remote()&&Number.isFinite(v.duration))v.currentTime=Number(seek.value)}
+ seek.onchange=()=>{if(remote())action('seek',Number(seek.value))}
+ mute.onclick=()=>v.muted=!v.muted;vol.oninput=()=>{v.volume=Number(vol.value);v.muted=false};
  q('.trackToggle').onclick=()=>{const settings=$('#hostMedia');if(document.fullscreenElement===frame)document.exitFullscreen().catch(()=>{});settings.open=!settings.open};
  q('.hostFull').onclick=async()=>{try{if(document.fullscreenElement===frame)await document.exitFullscreen();else await frame.requestFullscreen()}catch{frame.classList.toggle('hostWide')}};
  update();return frame;
@@ -200,19 +215,25 @@ function capture(v,audio){
  const scale=Math.min(1,1280/v.videoWidth,720/v.videoHeight)
  canvas.width=Math.round(v.videoWidth*scale);canvas.height=Math.round(v.videoHeight*scale)
  const ctx=canvas.getContext('2d',{alpha:false})
- const sink=audio.createMediaStreamDestination(),src=audio.createMediaElementSource(v)
- src.connect(sink);src.connect(audio.destination)
+ const sink=audio.createMediaStreamDestination()
+ const src=v.movieAudio??=audio.createMediaElementSource(v)
+ src.connect(sink);if(!v.audioConnected){src.connect(audio.destination);v.audioConnected=true}
  const draw=()=>ctx.drawImage(v,0,0,canvas.width,canvas.height)
  draw()
  const stream=canvas.captureStream(24)
  stream.addTrack(sink.stream.getAudioTracks()[0])
  const drawTimer=setInterval(()=>{if(!v.paused&&v.readyState>=2)draw()},1000/24)
  v.addEventListener('seeked',draw)
- return {stream,stop:()=>{clearInterval(drawTimer);src.disconnect();stream.getTracks().forEach(t=>t.stop())}}
+ return {stream,stop:()=>{clearInterval(drawTimer);v.removeEventListener('seeked',draw);src.disconnect(sink);stream.getTracks().forEach(t=>t.stop())}}
 }
 
 function watch(ws,room,file,audio){
- const owner=!!file,relay=room.relay
+ const owner=room.viewer===room.host,relay=room.relay
+ let source=room.source,generation=room.generation,duration=room.duration
+ const sending=()=>source===room.viewer
+ const localClock=()=>owner&&sending()
+ const sharedClock=()=>!!source&&source!==room.host
+ const seekable=()=>relay||sending()
  show('Movie night',
    '<div class="bar" id="inviteBar" hidden><input id="invite" aria-label="Guest invite" readonly><button id="copy">Copy invite</button></div>'+
    (owner?'<video playsinline controls></video>':
@@ -244,12 +265,32 @@ function watch(ws,room,file,audio){
    ws.send(JSON.stringify(m));return true
  }
  let beat=null,position=room.time||0
+ let receivedAt=performance.now(),rate=room.rate||1,needsGesture=false,playingRequest=false
+ function remoteClock(){
+   if(localClock())return null
+   return {paused,duration,currentTime:Math.min(duration,position+(paused?0:rate*(performance.now()-receivedAt)/1000))}
+ }
+ function playbackAction(action,value){
+   if(!active||!source)return
+   if(!localClock()){
+     send({kind:'control',action,value,generation})
+     return
+   }
+   if(action==='play'){
+     if(value)v.play().catch(()=>{if(active)status.textContent='Tap Play on the host device to start.'})
+     else v.pause()
+   }else if(action==='speed')v.playbackRate=value
+   else if(Number.isFinite(v.duration)){
+     const t=action==='skip'?v.currentTime+value:value
+     v.currentTime=Math.min(v.duration,Math.max(0,t))
+   }
+ }
  // Keep the player and chat in separate panes when the phone rotates.
  modal.classList.add('screening')
  const pane=document.createElement('div'), conversation=document.createElement('div')
  pane.id='moviePane'; conversation.id='discussion'
  panel.prepend(pane);panel.append(conversation)
- const primary=owner?hostPlayer(v):$('#screen'), viewers=$('#viewerList'),bar=$('#inviteBar')
+ const primary=owner?hostPlayer(v,remoteClock,playbackAction):$('#screen'), viewers=$('#viewerList'),bar=$('#inviteBar')
  viewers.open=false
  const summary=viewers.querySelector('summary')
  summary.replaceChildren($('#count'),$('#readyCount'))
@@ -259,10 +300,17 @@ function watch(ws,room,file,audio){
  if(owner){
    const settings=document.createElement('details');settings.id='hostMedia';
    settings.innerHTML='<summary><i data-lucide="settings-2"></i> Movie settings <i data-lucide="chevron-down"></i></summary><div><label>Change movie <input id="replaceMovie" type="file" accept="video/*"></label></div><div><label>Audio track <select id="audioTrack"><option>Default</option></select></label><label>Subtitles <select id="subtitleTrack"><option value="off">Off</option></select></label></div><div><label>Load SRT / VTT <input id="subtitleFile" type="file" accept=".srt,.vtt"></label></div><p id="mediaNote">External subtitles are local to the host; server-stream guests receive the original movie file.</p>';
+   const speed=document.createElement('div')
+   speed.innerHTML='<label>Playback speed<select id="hostSpeed">'+[0.5,0.75,1,1.25,1.5,2].map(n=>'<option value="'+n+'">'+n+'×</option>').join('')+'</select></label>'
+   settings.querySelector('#mediaNote').before(speed)
    pane.append(settings);filePickers(settings)
+   $('#hostSpeed').value='1'
+   $('#hostSpeed').onchange=e=>playbackAction('speed',Number(e.target.value))
  }
  const toolbar=$('.meta')
  toolbar.append($('#readyToggle'),$('#cinemaToggle'))
+ const tools=roomControls({room,owner,send,playbackAction,offerMovie,
+   state:()=>({source,generation,paused,rate})})
  const chatBar=$('.socialBar')
  chatBar.prepend(Object.assign(document.createElement('strong'),{textContent:'Chat'}))
  conversation.append($('#callsPanel'),chatBar,$('#reactionBurst'),log,$('form'),$('#note'))
@@ -305,14 +353,16 @@ function watch(ws,room,file,audio){
    previousMembers=next
    const list=$('#members')
    list.replaceChildren()
+   tools.roster(people)
    let ready=0
    for(const member of people){
      const li=document.createElement('li'),name=document.createElement('span'),badge=document.createElement('span')
      name.textContent=member.name+(member.host?' · host':'')+(member.id===room.viewer?' · you':'')
      if(member.ready)ready++
      badge.textContent=member.ready?'Ready':'Not ready';badge.className=member.ready?'isReady':'notReady'
-     li.append(name,badge);list.append(li)
+     tools.row(member,li,name,badge);list.append(li)
    }
+   tools.footer(list)
    isReady=!!people.find(m=>m.id===room.viewer)?.ready
    readyToggle.setAttribute('aria-pressed',String(isReady));readyToggle.textContent=isReady?'Ready ✓':'Ready'
    $('#readyCount').textContent=ready+'/'+people.length+' ready'
@@ -324,12 +374,18 @@ function watch(ws,room,file,audio){
  const count=n=>$('#count').textContent=n+' in the room'
  const clock=(event)=>{
    if(!active)return
-   if(owner){
+   if(localClock()){
      if(nextMovie)return;
+     rate=v.playbackRate
      paused=v.paused||v.ended||v.readyState<3
-     send({kind:'paused',value:paused,time:v.currentTime,rate:v.playbackRate,seek:event?.type==='seeked'})
+     send({kind:'paused',generation,value:paused,time:v.currentTime,rate:v.playbackRate,seek:event?.type==='seeked'})
    }
-   playback.textContent=paused?'Paused':(owner?'Playing':'Live')
+   if(owner){
+     if(document.activeElement!==$('#hostSpeed'))$('#hostSpeed').value=String(rate)
+     if(!localClock())primary.refresh()
+   }
+   tools.sync()
+   playback.textContent=!source?'No movie':paused?'Paused':(owner?'Playing':'Live')
  }
  function line(m){
    const p=document.createElement('p'),who=document.createElement('strong'),text=document.createElement('span')
@@ -358,7 +414,7 @@ function watch(ws,room,file,audio){
    if(!active)return
    viewport?.removeEventListener('resize',resizeRoom)
    modal.style.removeProperty('--usable');modal.classList.remove('typing')
-   hints.disconnect();status.hidden=false;active=false;clearInterval(beat);clearTimeout(reactionTimer);calls.stop();panel.classList.remove('cinema');releaseViewer()
+   resetRecovery();hints.disconnect();status.hidden=false;active=false;clearInterval(beat);clearTimeout(reactionTimer);tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
    for(const id of peers.keys())drop(id)
    ws.onclose=ws.onmessage=null
    ws.close()
@@ -366,6 +422,8 @@ function watch(ws,room,file,audio){
    if(subtitleUrl)URL.revokeObjectURL(subtitleUrl)
    audio?.close().catch(()=>{})
    v.pause();v.srcObject=null
+   if(url){URL.revokeObjectURL(url);url=null}
+   v.removeAttribute('src');v.load();file=nextMovie=null
  }
  disconnectRoom=stop
  roomOwner=owner
@@ -381,7 +439,7 @@ function watch(ws,room,file,audio){
  function problem(text){
    if(!active)return
    status.textContent=text
-   if(!owner)retry.hidden=false
+   if(!sending()&&source)retry.hidden=false
  }
  function peer(id,session){
    drop(id)
@@ -389,7 +447,7 @@ function watch(ws,room,file,audio){
    const s={pc,session,pending:[],ready:false}
    peers.set(id,s)
    const current=()=>active&&peers.get(id)===s
-   const signal=payload=>current()&&send({kind:'signal',to:id,payload:{...payload,session}})
+   const signal=payload=>current()&&send({kind:'signal',generation,to:id,payload:{...payload,session}})
    s.signal=signal
    pc.onicecandidate=e=>{if(e.candidate)signal({type:'candidate',candidate:e.candidate.toJSON()})}
    pc.onconnectionstatechange=()=>{
@@ -402,7 +460,7 @@ function watch(ws,room,file,audio){
        problem(owner?'A viewer lost their video connection.':'Movie connection interrupted. You can still chat.')
    }
    s.timeout=setTimeout(()=>{if(current()&&pc.connectionState!=='connected')problem('Video did not connect. Retry or check the TURN relay. Chat is still open.')},18000)
-   if(owner){
+   if(sending()){
      for(const t of shared.stream.getTracks())pc.addTrack(t,shared.stream)
    }else{
      const incoming=new MediaStream()
@@ -424,12 +482,12 @@ function watch(ws,room,file,audio){
  }
  async function receive(m){
    if(!active)return
-   if(m.kind==='guest'&&owner){await offer(m.id);return}
+   if(m.kind==='guest'&&sending()){await offer(m.id);return}
    if(m.kind==='left'){drop(m.id);return}
    if(m.kind!=='signal')return
    const id=m.from,d=m.payload
    let s=peers.get(id)
-   if(d.type==='offer'&&!owner&&id===room.host){
+   if(d.type==='offer'&&!sending()&&id===source){
      s=peer(id,d.session)
    }
    if(!s||s.session!==d.session)return
@@ -442,38 +500,117 @@ function watch(ws,room,file,audio){
    s.ready=true
    for(const c of s.pending)await s.pc.addIceCandidate(c)
    s.pending=[]
-   if(!owner){
+   if(!sending()){
      await s.pc.setLocalDescription(await s.pc.createAnswer())
      s.signal({type:'answer',sdp:s.pc.localDescription.sdp})
    }
  }
- function schedule(m){chain=chain.then(()=>receive(m)).catch(()=>problem('Could not connect the video. Try reconnecting.'))}
+ function schedule(m){
+   const current=generation
+   chain=chain.then(()=>{if(current===generation)return receive(m)}).catch(()=>{
+     if(current===generation)problem('Could not connect the video. Try reconnecting.')
+   })
+ }
+ function startCapture(){
+   if(!active||!sending()||relay||shared)return
+   try{shared=capture(v,audio)}
+   catch{
+     v.pause()
+     if(!owner)send({kind:'stop_sharing',generation})
+     tools.announce('Could not stream this file. Try server streaming or a compatible MP4.')
+     return
+   }
+   for(const id of waiting)schedule({kind:'guest',id})
+   waiting.clear()
+ }
+ function changeMovie(m){
+   tools.changed()
+   generation=m.generation;source=m.source;duration=m.duration;room.url=m.url
+   paused=true;position=0;rate=1;receivedAt=performance.now();needsGesture=false
+   resetRecovery()
+   for(const id of peers.keys())drop(id)
+   waiting.clear();shared?.stop();shared=null;chain=Promise.resolve()
+   v.pause();v.srcObject=null;v.removeAttribute('src')
+   if(url){URL.revokeObjectURL(url);url=null}
+   if(owner){
+     clearTracks()
+     $('#replaceMovie').disabled=false
+     $('#hostMedia .fileInfo').textContent=file?file.name:'Choose a movie to take over'
+     $('#hostMedia').open=!source
+     $('#mediaNote').textContent=sharedClock()?'A guest is streaming. Choose a movie here to take over.':'External subtitles are local to this device.'
+   }
+   file=sending()?nextMovie:null;nextMovie=null
+   v.playbackRate=1
+   if(file)v.src=url=URL.createObjectURL(file)
+   else if(relay&&m.url)v.src=m.url
+   v.load()
+   if(!source){
+     status.textContent=owner?'Sharing stopped. Choose a movie to continue.':'Sharing stopped. Waiting for a movie.'
+   }else{
+     const who=previousMembers?.get(source)||'A participant'
+     tools.announce(sending()?'Your movie is ready. Keep this tab open.':who+' selected a movie.')
+     status.textContent=owner?'New movie selected. Press play when ready.':'The host controls playback.'
+   }
+   clock()
+ }
+ async function offerMovie(f,valid=()=>true){
+   if(nextMovie)throw Error('A movie change is already pending.')
+   if(!relay&&!owner&&!HTMLVideoElement.prototype.captureStream&&!HTMLVideoElement.prototype.mozCaptureStream)
+     throw Error('Use a browser with video capture or a server stream room.')
+   const mime=/\.webm$/i.test(f.name)?'video/webm':/\.(mp4|m4v)$/i.test(f.name)?'video/mp4':f.type
+   if(!f.size||(relay&&(!['video/mp4','video/webm'].includes(mime)||f.size>100*1024**3)))
+     throw Error('Choose an MP4 or WebM up to 100 GiB.')
+   const version=generation
+   // Check the local video before interrupting anyone else's movie.
+   const probe=document.createElement('video'),temp=URL.createObjectURL(f)
+   probe.preload='metadata';probe.muted=true;probe.playsInline=true
+   let timer
+   try{
+     const length=await new Promise((resolve,reject)=>{
+       const fail=()=>reject(Error('This browser cannot read the movie. Try an H.264 MP4 or WebM.'))
+       timer=setTimeout(fail,15000)
+       probe.onerror=fail
+       probe.onloadedmetadata=()=>probe.videoWidth&&Number.isFinite(probe.duration)&&probe.duration>0?resolve(probe.duration):fail()
+       probe.src=temp
+     })
+     if(!active||!valid()||version!==generation||nextMovie)throw Error('Choose the file again.')
+     nextMovie=f
+     if(!send({kind:'replace_movie',generation,size:f.size,mime,duration:length})){
+       nextMovie=null;throw Error('Could not reach the room.')
+     }
+   }finally{
+     clearTimeout(timer);probe.onerror=probe.onloadedmetadata=null
+     probe.removeAttribute('src');probe.load();URL.revokeObjectURL(temp)
+   }
+ }
  ws.onmessage=ev=>{
    if(!active)return
    const m=JSON.parse(ev.data)
-   if(m.kind==='read'&&owner&&relay){
+   if(m.kind!=='movie_changed'&&m.generation!=null&&m.generation!==generation)return
+   if(m.kind==='read'&&sending()&&relay&&file){
      const {tag,offset,length}=m
      if(typeof tag==='string'&&/^[0-9a-f]{32}$/.test(tag)&&Number.isSafeInteger(offset)&&offset>=0&&
         Number.isSafeInteger(length)&&length>0&&length<=262144&&offset+length<=file.size){
        ws.send(new Blob([tag,file.slice(offset,offset+length)]))
      }
    }
-   else if(m.kind==='movie_error'){nextMovie=null;$('#replaceMovie').disabled=false;status.textContent=m.text}
-   else if(m.kind==='movie_changed'){
-     paused=true;position=0;rate=1;receivedAt=performance.now();v.pause();
-     for(const id of peers.keys())drop(id);waiting.clear();shared?.stop();shared=null;
-     if(owner){
-       if(!nextMovie)return;
-       file=nextMovie;nextMovie=null;$('#replaceMovie').disabled=false;
-       clearTracks();if(url)URL.revokeObjectURL(url);v.src=url=URL.createObjectURL(file);v.playbackRate=1;v.load();
-       status.textContent='New movie selected. Press play when ready.';
-     }else{
-       resetRecovery();needsGesture=false;v.srcObject=null;
-       if(relay){room.url=m.url;v.src=m.url;v.load()}
-       else {v.removeAttribute('src');v.load()}
-       status.textContent='Host changed the movie. Waiting for playback.';
-     }
-     playback.textContent='Paused';
+   else if(m.kind==='movie_error'){
+     nextMovie=null
+     if(owner)$('#replaceMovie').disabled=false
+     tools.announce(m.text)
+   }
+   else if(m.kind==='movie_changed')changeMovie(m)
+   else if(m.kind==='request_wait'){
+     const ask=$('.askControl')
+     if(ask)ask.disabled=false
+     viewers.open=false
+     tools.announce('Wait 30 seconds between control requests.')
+   }
+   else if(m.kind==='control'&&localClock())playbackAction(m.action,m.value)
+   else if(m.kind==='removed'){
+     stop();modal.close()
+     homeNotice.textContent='You were removed from the room.'
+     homeNotice.hidden=false
    }
    else if(m.kind==='chat')line(m)
    else if(m.kind==='count')count(m.n)
@@ -492,10 +629,10 @@ function watch(ws,room,file,audio){
      if(leaveDialog.open)leaveDialog.close()
      modal.close()
    }
-   else if(m.kind==='paused'){if(!owner){const changed=paused!==m.value
+   else if(m.kind==='paused'){if(!localClock()&&source){const changed=paused!==m.value
      paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()
      if(paused&&needsGesture){needsGesture=false;status.textContent='The host controls playback.'}
-     clock();follow(changed||m.seek);if(!relay)$('#elapsed').textContent=stamp(m.time)}}
+     clock();follow(changed||m.seek);if(!owner&&!relay)$('#elapsed').textContent=stamp(m.time)}}
    else schedule(m)
  }
  ws.onclose=()=>{
@@ -516,11 +653,10 @@ function watch(ws,room,file,audio){
    retry.hidden=true
    status.textContent='Reconnecting the movie…'
    if(relay){resetRecovery();reloadMovie();return}
-   drop(room.host)
-   send({kind:'retry'})
+   drop(source)
+   send({kind:'retry',generation})
  }
- // Guests receive the room clock. They never send it. Presentation controls are local.
- let receivedAt=performance.now(),rate=room.rate||1,needsGesture=false,playingRequest=false
+ // Presentation controls remain local, including for the person sharing.
  let releaseViewer=()=>{}
  // Retry only the guest media request. Keep the room socket, call and host clock.
  let attempts=0,retryTimer,stallTimer,stableTimer,sourceEpoch=0
@@ -535,13 +671,13 @@ function watch(ws,room,file,audio){
  }
  function watchStall(){
    clearTimeout(stallTimer)
-   if(!active||paused||v.error||needsGesture||v.ended||v.readyState>=3)return
+   if(!active||!source||sending()||paused||v.error||needsGesture||v.ended||v.readyState>=3)return
    stallTimer=setTimeout(()=>{
      if(active&&!paused&&!needsGesture&&!v.ended&&v.readyState<3)recoverMovie()
    },12000)
  }
  function recoverMovie(){
-   if(!active||!retry.hidden)return
+   if(!active||!source||!retry.hidden)return
    clearTimeout(stallTimer);clearTimeout(stableTimer);clearTimeout(retryTimer)
    if(v.error?.code===3){
      problem('Could not decode this movie. Ask the host to try an H.264/AAC MP4.')
@@ -560,12 +696,11 @@ function watch(ws,room,file,audio){
    return parts.map((x,i)=>i===0?String(x):String(x).padStart(2,'0')).join(':')
  }
  const target=()=>Math.min(Number.isFinite(v.duration)?v.duration:Infinity,
-   position+(paused?0:rate*Math.min(1.5,(performance.now()-receivedAt)/1000)))
+   sharedClock()?remoteClock().currentTime:position+(paused?0:rate*Math.min(1.5,(performance.now()-receivedAt)/1000)))
  function follow(force=false){
-   if(!active||owner)return
-   if(v.error)return
+   if(!active||localClock()||!source||v.error)return
    if(paused&&!v.paused)v.pause()
-   if(relay){
+   if(seekable()){
      if(v.readyState<1)return
      if(v.playbackRate!==rate)v.playbackRate=rate
      const t=target()
@@ -595,7 +730,7 @@ function watch(ws,room,file,audio){
    const frame=$('#screen'),audioButton=$('#sound'),volume=$('#volume'),full=$('#expand')
    v.muted=true
    v.controls=false
-   const hint=()=>{if(active&&!needsGesture&&retry.hidden)status.textContent='The host controls playback.'}
+   const hint=()=>{if(active&&source&&!needsGesture&&retry.hidden)status.textContent='The host controls playback.'}
    function volumeUI(){
      const quiet=v.muted||v.volume===0
      audioButton.textContent=quiet?'Unmute':'Mute'
@@ -660,13 +795,18 @@ function watch(ws,room,file,audio){
    // Browser or headset actions should not leave a viewer on a different frame.
    v.onplay=()=>{if(active&&paused)follow(true)}
    v.onpause=()=>{if(active&&!paused&&!v.ended&&!v.error)follow(true)}
-   v.onratechange=()=>{if(active&&v.playbackRate!==(relay?rate:1))v.playbackRate=relay?rate:1}
-   v.onplaying=hint
+   v.onratechange=()=>{if(active&&v.playbackRate!==(seekable()?rate:1))v.playbackRate=seekable()?rate:1}
+   v.onplaying=()=>{hint();startCapture()}
+   v.onerror=()=>{
+     if(active&&sending()){
+       send({kind:'stop_sharing',generation})
+       tools.announce('Could not play the selected file.')
+     }else if(relay)recoverMovie()
+   }
    v.onloadedmetadata=()=>{displayTime();follow(true)}
    v.oncanplay=()=>follow()
    if(relay){
      v.onseeked=()=>{if(active)follow()}
-     v.onerror=recoverMovie
      v.onwaiting=v.onstalled=v.onloadstart=watchStall
      v.onplaying=()=>{
        clearTimeout(stallTimer);clearTimeout(stableTimer)
@@ -674,13 +814,14 @@ function watch(ws,room,file,audio){
        stableTimer=setTimeout(()=>{if(!v.error&&v.readyState>=3)attempts=0},4000)
      }
      v.oncanplay=()=>{clearTimeout(stallTimer);hint();follow()}
-     v.src=room.url
+     if(room.url)v.src=room.url
    }
+   if(!source)status.textContent='Waiting for a movie.'
    hint();clock();return
  }
  $('#inviteBar').hidden=false
  const invite=$('#invite'),copy=$('#copy')
- invite.value=location.origin+'/#join='+room.code
+ invite.value=location.origin+'/invite#join='+room.code
  copy.onclick=async()=>{
    try{await navigator.clipboard.writeText(invite.value);copy.textContent='Copied'}
    catch{invite.hidden=false;invite.focus();invite.select();copy.textContent='Select link'}
@@ -689,12 +830,9 @@ function watch(ws,room,file,audio){
  v.onplaying=()=>{
    if(!active)return
    audio?.resume().catch(()=>{})
-   if(relay)status.textContent='You control playback. Keep this tab open.'
-   if(!shared&&!relay){
-     try{shared=capture(v,audio)}
-     catch{v.pause();status.textContent='Could not share this file. Try desktop Chrome with a compatible MP4 or WebM.';return}
-     for(const id of waiting)schedule({kind:'guest',id})
-     waiting.clear()
+   if(localClock()){
+     if(relay)status.textContent='You control playback. Keep this tab open.'
+     startCapture()
    }
    clock()
  }
@@ -703,13 +841,12 @@ function watch(ws,room,file,audio){
    v.querySelectorAll('track').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);subtitleUrl=null;
    $('#subtitleTrack').replaceChildren(new Option('Off','off'));$('#audioTrack').replaceChildren(new Option('Default','0'));
  }
- $('#replaceMovie').onchange=e=>{
-   const f=e.target.files[0];e.target.value='';if(!f||nextMovie)return;
-   if(!relay&&audio){status.textContent='Movie replacement in this browser requires server streaming or native capture support.';return}
-   const mime=/\.webm$/i.test(f.name)?'video/webm':/\.(mp4|m4v)$/i.test(f.name)?'video/mp4':f.type;
-   if(relay&&(!['video/mp4','video/webm'].includes(mime)||!f.size||f.size>100*1024**3)){status.textContent='Choose an MP4 or WebM up to 100 GiB.';return}
-   nextMovie=f;v.pause();e.target.disabled=true;
-   if(!send({kind:'replace_movie',size:f.size,mime})){nextMovie=null;e.target.disabled=false}
+ $('#replaceMovie').onchange=async e=>{
+   const input=e.target,f=input.files[0];input.value=''
+   if(!f||nextMovie)return
+   input.disabled=true
+   try{await offerMovie(f)}
+   catch(err){input.disabled=false;if(active)tools.announce(err.message)}
  }
  function refreshTracks(){
    const a=$('#audioTrack'),t=$('#subtitleTrack');a.replaceChildren();t.replaceChildren(new Option('Off','off'));
@@ -728,25 +865,36 @@ function watch(ws,room,file,audio){
  }
  const when=$('#when')
  function jump(){
-   if(!active||!Number.isFinite(v.duration))return
+   if(!active||!source||!Number.isFinite(localClock()?v.duration:duration))return
    const value=when.value.trim()
    const seconds=value.split(':').reduce((total,part)=>total*60+Number(part),0)
-   if(!/^\d{1,6}(?::[0-5]\d){0,2}$/.test(value)||seconds>v.duration){
-     when.setCustomValidity('Enter seconds or a time like 1:05, up to '+stamp(v.duration)+'.')
+   if(!/^\d{1,6}(?::[0-5]\d){0,2}$/.test(value)||seconds>(localClock()?v.duration:duration)){
+     when.setCustomValidity('Enter seconds or a time like 1:05, up to '+stamp(localClock()?v.duration:duration)+'.')
      when.reportValidity()
      return
    }
    when.setCustomValidity('')
-   v.currentTime=seconds
+   playbackAction('seek',seconds)
    when.value=''
  }
  when.oninput=()=>when.setCustomValidity('')
  when.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump()}}
  $('#go').onclick=jump
  v.onseeked=clock;v.onwaiting=clock;v.onratechange=clock
- beat=setInterval(()=>{if(active&&!v.paused)clock()},750)
+ v.oncanplay=()=>{if(!localClock())follow()}
+ v.onloadedmetadata=()=>{if(!localClock())follow(true)}
+ beat=setInterval(()=>{
+   if(!active)return
+   if(localClock()&&!v.paused)clock()
+   if(sharedClock()&&!paused)send({kind:'tick',generation})
+ },750)
  v.onpause=clock;v.onended=clock
- v.onerror=()=>{if(active)status.textContent='Cannot play this movie. Close the room and choose a compatible video.'}
+ v.onerror=()=>{
+   if(active&&source){
+     if(localClock())status.textContent='Cannot play this movie. Choose a compatible video.'
+     else if(relay)recoverMovie()
+   }
+ }
  v.src=url=URL.createObjectURL(file)
  clock()
 }

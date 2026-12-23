@@ -1,3 +1,5 @@
+#[path = "controls.rs"]
+mod controls;
 #[path = "relay.rs"]
 pub mod relay;
 use crate::{App, ice, random_id};
@@ -24,11 +26,14 @@ struct Member {
     call: Option<String>,
     mic: bool,
     camera: bool,
+    grants: Vec<&'static str>,
+    requesting: bool,
+    last_request: Option<Instant>,
 }
 
 const CALL_LIMIT: usize = 4;
 pub struct Party {
-    accounts: HashMap<String,String>,
+    accounts: HashMap<String, String>,
     host: String,
     people: HashMap<String, Tx>,
     history: VecDeque<Value>,
@@ -37,6 +42,7 @@ pub struct Party {
     time: f64,
     rate: f64,
     relay: Option<relay::Relay>,
+    movie: controls::Movie,
 }
 impl Party {
     fn send(&self, id: &str, msg: Value) {
@@ -62,7 +68,9 @@ impl Party {
             .map(|(id, m)| {
                 json!({
                     "id":id,"name":m.name,"host":id==&self.host,"ready":m.ready,
-                    "call":m.call,"mic":m.mic,"camera":m.camera
+                    "call":m.call,"mic":m.mic,"camera":m.camera,
+                    "grants":m.grants,"requesting":m.requesting,
+                    "sharing":self.movie.source.as_ref()==Some(id)
                 })
             })
             .collect();
@@ -185,51 +193,55 @@ impl Party {
                 self.history.push_back(item.clone());
                 self.all(item)
             }
-            "replace_movie" if owner => {
-                if self.relay.is_some() {
-                    let Ok(new_relay) = relay::Relay::new(v) else {
-                        self.send(id, json!({"kind":"movie_error","text":"Choose an MP4 or WebM up to 100 GiB."}));
-                        return;
-                    };
-                    self.relay = Some(new_relay);
-                }
-                self.paused = true;
-                self.time = 0.0;
-                self.rate = 1.0;
-                let guests: Vec<String> = self.people.keys().filter(|k| *k != &self.host).cloned().collect();
-                self.send(id, json!({"kind":"movie_changed"}));
-                for guest in guests {
-                    let url = self.relay.as_mut().map(|r| r.grant(&guest));
-                    self.send(&guest, json!({"kind":"movie_changed","url":url}));
-                    if self.relay.is_none() {
-                        self.send(id, json!({"kind":"guest","id":guest}));
-                    }
+            "permissions" if owner => self.set_permissions(v),
+            "request_control" => self.request_control(id),
+            "remove_guest" => self.remove_guest(id, v),
+            "stop_sharing" => self.stop_sharing(id, v),
+            "replace_movie" => {
+                if let Err(text) = self.replace_movie(id, v) {
+                    self.send(id, json!({"kind":"movie_error","text":text}));
                 }
             }
-            "paused" if owner => {
+            "control" => self.control(id, v),
+            "tick" if owner => self.tick(v),
+            "paused"
+                if owner && self.movie.source.as_deref() == Some(id) && self.current_movie(v) =>
+            {
                 if let Some(p) = v["value"].as_bool() {
                     self.paused = p;
                     self.time = v["time"].as_f64().unwrap_or(0.0).clamp(0., 1e7);
                     self.rate = v["rate"].as_f64().unwrap_or(1.0).clamp(0.25, 4.0);
                     let seek = v["seek"] == true;
                     self.all(json!({"kind":"paused","value":p,"time":self.time,
-                                    "rate":self.rate, "seek":seek}));
+                                    "rate":self.rate, "seek":seek,"generation":self.movie.generation}));
                 }
             }
-            "retry" if !owner => self.send(&self.host, json!({"kind":"guest","id":id})),
-            "signal" => {
+            "retry" if self.current_movie(v) && !self.movie.server_stream => {
+                if let Some(source) = &self.movie.source
+                    && source != id
+                {
+                    self.send(
+                        source,
+                        json!({"kind":"guest","id":id,"generation":self.movie.generation}),
+                    );
+                }
+            }
+            "signal" if self.current_movie(v) && !self.movie.server_stream => {
+                let Some(source) = &self.movie.source else {
+                    return;
+                };
                 let Some(to) = v["to"].as_str() else { return };
-                if id == to || (!owner && to != self.host) {
+                if id == to || (id != source && to != source) {
                     return;
                 }
                 let payload = &v["payload"];
                 match payload["type"].as_str() {
-                    Some("offer") if owner => {}
-                    Some("answer") if !owner => {}
+                    Some("offer") if id == source => {}
+                    Some("answer") if to == source => {}
                     Some("candidate") => {}
                     _ => return,
                 }
-                self.send(to, json!({"kind":"signal","from":id,"payload":payload}))
+                self.send(to,json!({"kind":"signal","from":id,"payload":payload,"generation":self.movie.generation}))
             }
             _ => self.handle_social(id, v),
         }
@@ -244,13 +256,15 @@ fn trim(s: &str, n: usize) -> String {
         .collect()
 }
 
-pub fn ongoing(rooms:&Rooms,uid:&str)->Value{
-    let mut out=vec![];
-    for (code,r) in rooms {
-        if let Some(id)=r.accounts.get(uid) {
-            if id!=&r.host {
-                out.push(json!({"code":code,"host":r.members[&r.host].name,"count":r.people.len(),
-                    "call":r.members.iter().any(|(key,m)|key!=id && m.call.is_some())}));
+pub fn ongoing(rooms: &Rooms, uid: &str) -> Value {
+    let mut out = vec![];
+    for (code, r) in rooms {
+        if let Some(id) = r.accounts.get(uid) {
+            if id != &r.host {
+                out.push(
+                    json!({"code":code,"host":r.members[&r.host].name,"count":r.people.len(),
+                    "call":r.members.iter().any(|(key,m)|key!=id && m.call.is_some())}),
+                );
             }
         }
     }
@@ -264,10 +278,21 @@ async fn register(
     name: &str,
     tx: Tx,
 ) -> Result<String, &'static str> {
-    let uid=if let Some(auth)=&app.accounts {
-        Some(auth.user(hello["token"].as_str().unwrap_or("")).await.map_err(|status|
-            if status==axum::http::StatusCode::UNAUTHORIZED{"Sign in again to enter the room."}else{"Cannot verify your account. Retry shortly."})?)
-    }else{None};
+    let uid = if let Some(auth) = &app.accounts {
+        Some(
+            auth.user(hello["token"].as_str().unwrap_or(""))
+                .await
+                .map_err(|status| {
+                    if status == axum::http::StatusCode::UNAUTHORIZED {
+                        "Sign in again to enter the room."
+                    } else {
+                        "Cannot verify your account. Retry shortly."
+                    }
+                })?,
+        )
+    } else {
+        None
+    };
     let mut rooms = app.rooms.lock().await;
     let host = hello["kind"] == "create";
     let code = if host {
@@ -280,6 +305,7 @@ async fn register(
             Party {
                 accounts: HashMap::new(),
                 host: id.into(),
+                movie: controls::Movie::new(id, hello["relay"] == true),
                 people: HashMap::new(),
                 history: VecDeque::new(),
                 members: HashMap::new(),
@@ -305,17 +331,21 @@ async fn register(
     let room = rooms
         .get_mut(&code)
         .ok_or("This invite is invalid or the host has left.")?;
-    if let Some(uid)=uid {
+    if let Some(uid) = uid {
         // Keep an account's seat across network drops. A fresh socket supersedes a stale one.
-        if let Some(old)=room.accounts.get(&uid).cloned(){
-            if old==room.host{return Err("This account is already hosting this room.")}
-            if room.people.remove(&old).is_some(){
-                room.members.remove(&old);
-                if let Some(r)=&mut room.relay{r.revoke(&old)}
-                room.send(&room.host,json!({"kind":"left","id":old}));
+        if let Some(old) = room.accounts.get(&uid).cloned() {
+            if old == room.host {
+                return Err("This account is already hosting this room.");
             }
-        }else if room.accounts.len()>=512{return Err("Room membership limit reached.")}
-        if room.people.len()<LIMIT{room.accounts.insert(uid,id.into());}
+            if room.people.contains_key(&old) {
+                room.detach(&old);
+            }
+        } else if room.accounts.len() >= 512 {
+            return Err("Room membership limit reached.");
+        }
+        if room.people.len() < LIMIT {
+            room.accounts.insert(uid, id.into());
+        }
     }
     if room.people.len() >= LIMIT {
         return Err("Room full. Four guests can watch with the host.");
@@ -335,13 +365,22 @@ async fn register(
     };
     // Calls need ICE even if the movie uses HTTP relay.
     let servers = ice(app, id);
+    room.advance();
     room.send(
         id,
         json!({"kind":"ready","code":code,"viewer":id,"host":room.host,"history":room.history,
-                          "ice":servers,"url":url,"relay":room.relay.is_some(),"rate":room.rate,"time":room.time,"paused":room.paused,"n":room.people.len()}),
+                          "ice":servers,"url":url,"relay":room.movie.server_stream,
+                          "source":room.movie.source,"generation":room.movie.generation,"duration":room.movie.duration,
+                          "rate":room.rate,"time":room.time,"paused":room.paused,"n":room.people.len()}),
     );
-    if !host && room.relay.is_none() {
-        room.send(&room.host, json!({"kind":"guest","id":id}));
+    if !host
+        && !room.movie.server_stream
+        && let Some(source) = &room.movie.source
+    {
+        room.send(
+            source,
+            json!({"kind":"guest","id":id,"generation":room.movie.generation}),
+        );
     }
     room.count();
     Ok(code)
@@ -350,16 +389,15 @@ async fn register(
 async fn leave(app: &App, code: &str, id: &str) {
     let mut rooms = app.rooms.lock().await;
     if let Some(room) = rooms.get_mut(code) {
-        if room.people.remove(id).is_none(){return}
-        room.members.remove(id);
-        if let Some(r) = &mut room.relay {
-            r.revoke(id)
+        if !room.people.contains_key(id) {
+            return;
         }
         if room.host == id {
+            room.people.remove(id);
             room.all(json!({"kind":"end"}));
             rooms.remove(code);
         } else {
-            room.send(&room.host, json!({"kind":"left","id":id}));
+            room.detach(id);
             room.count();
         }
     }
@@ -395,6 +433,7 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
     let mut chats = 0;
     let mut retries = 0;
     let mut social = 0;
+    let mut commands = 0;
     loop {
         let out = tokio::select! {
             next=rx.recv()=>match next {Some(s)=>Message::Text(s.into()),None=>break},
@@ -408,18 +447,28 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
                     Some(Ok(Message::Binary(b)))=>{
                         let mut rooms=app.rooms.lock().await;
                         let Some(room)=rooms.get_mut(&code) else{break};
-                        if id!=room.host{break}
+                        if room.movie.source.as_deref()!=Some(id.as_str()){continue}
                         if let Some(r)=&mut room.relay{r.accept(b)}
                         continue
                     }
                     Some(Ok(Message::Text(s)))=>{
                         if s.len()>32768{break}
-                        if budget.elapsed()>=Duration::from_secs(5){budget=Instant::now();count=0;chats=0;retries=0;social=0;}
+                        if budget.elapsed()>=Duration::from_secs(5){budget=Instant::now();count=0;chats=0;retries=0;social=0;commands=0;}
                         count+=1;
                         if count>250{break}
                         let Ok(v)=serde_json::from_str::<Value>(&s) else{break};
                         if v["kind"]=="chat" {chats+=1;if chats>12{continue}}
                         if matches!(v["kind"].as_str(),Some("viewer_ready"|"reaction"|"call_join"|"call_state")) {social+=1;if social>15{continue}}
+                        if matches!(v["kind"].as_str(),Some("control"|"replace_movie"|"permissions"|"remove_guest"|"tick"|"request_control")){
+                            commands+=1;
+                            if commands>60 {
+                                if v["kind"]=="replace_movie" {
+                                    let rooms=app.rooms.lock().await;
+                                    if let Some(r)=rooms.get(&code){r.send(&id,json!({"kind":"movie_error","text":"Try again in a few seconds."}));}
+                                }
+                                continue
+                            }
+                        }
                         if v["kind"]=="retry"{retries+=1;if retries>2{continue}}
                         let mut rooms=app.rooms.lock().await;
                         let Some(room)=rooms.get_mut(&code) else{break};
@@ -449,6 +498,7 @@ mod tests {
         Party {
             accounts: HashMap::new(),
             host: "host".into(),
+            movie: controls::Movie::new("host", false),
             people: HashMap::new(),
             history: VecDeque::new(),
             members: HashMap::new(),
@@ -581,5 +631,170 @@ mod tests {
         assert!(rx.try_recv().is_err());
         r.handle("host", "H", &v);
         assert!(rx.try_recv().is_ok())
+    }
+
+    fn controlled_room() -> Party {
+        let mut r = sample();
+        for id in ["host", "guest", "other"] {
+            r.members.insert(id.into(), Member::default());
+            r.people.insert(id.into(), mpsc::channel(16).0);
+        }
+        r
+    }
+
+    #[test]
+    fn only_host_grants_and_guest_file_does_not_confer_control() {
+        let mut r = controlled_room();
+        let grant = json!({"kind":"permissions","to":"guest","allow":["movie","admin"]});
+        let replace = json!({"kind":"replace_movie","duration":60,"generation":0});
+        r.handle("guest", "Host", &grant);
+        r.handle("guest", "Host", &replace);
+        assert_eq!(r.movie.source.as_deref(), Some("host"));
+        assert!(r.members["guest"].grants.is_empty());
+        r.handle("host", "Host", &grant);
+        assert_eq!(r.members["guest"].grants, ["movie"]);
+        r.handle("guest", "Guest", &replace);
+        assert_eq!(r.movie.source.as_deref(), Some("guest"));
+        assert_eq!(r.host, "host");
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"paused","generation":1,"time":20,"value":false}),
+        );
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"control","generation":1,"action":"play","value":true}),
+        );
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"paused","generation":0,"time":35,"value":false}),
+        );
+        assert!(r.paused);
+        assert_eq!(r.time, 0.);
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"control","generation":1,"action":"play","value":true}),
+        );
+        assert!(!r.paused);
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"permissions","to":"guest","allow":[]}),
+        );
+        assert!(r.paused && r.movie.source.is_none() && r.relay.is_none());
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"replace_movie","generation":2,"duration":60}),
+        );
+        assert!(r.movie.source.is_none());
+    }
+
+    #[test]
+    fn grants_are_independent_and_expire_on_disconnect() {
+        let mut r = controlled_room();
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"permissions","to":"guest","allow":["movie","skip"]}),
+        );
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"replace_movie","duration":60,"generation":0}),
+        );
+        for (action, value) in [("skip", 30), ("seek", 50), ("speed", 2)] {
+            r.handle(
+                "guest",
+                "Guest",
+                &json!({"kind":"control","action":action,"value":value,"generation":1}),
+            );
+        }
+        assert_eq!((r.time, r.rate), (0., 1.));
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"control","action":"skip","value":10,"generation":1}),
+        );
+        assert_eq!(r.time, 10.);
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"replace_movie","generation":0}),
+        );
+        assert_eq!(r.movie.source.as_deref(), Some("guest"));
+        r.detach("guest");
+        assert!(!r.members.contains_key("guest"));
+        assert!(r.movie.source.is_none() && r.paused);
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"replace_movie","generation":2}),
+        );
+        assert_eq!(r.movie.source.as_deref(), Some("host"));
+        assert_eq!(r.movie.generation, 3);
+    }
+
+    #[test]
+    fn removal_never_targets_host_or_grants_admin_rights() {
+        let mut r = controlled_room();
+        r.accounts.insert("user".into(), "other".into());
+        let remove = json!({"kind":"remove_guest","to":"other"});
+        r.handle("guest", "Guest", &remove);
+        assert!(r.people.contains_key("other"));
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"permissions","to":"guest","allow":["remove"]}),
+        );
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"remove_guest","to":"host"}),
+        );
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"permissions","to":"guest","allow":["play"]}),
+        );
+        assert_eq!(r.members["guest"].grants, ["remove"]);
+        assert!(r.people.contains_key("host"));
+        r.handle("guest", "Guest", &remove);
+        assert!(!r.people.contains_key("other"));
+        assert!(!r.accounts.contains_key("user"));
+    }
+
+    #[test]
+    fn relay_restart_keeps_mode_and_rejects_invalid_replacement() {
+        let mut r = controlled_room();
+        let file = json!({"kind":"replace_movie","size":12345,"mime":"video/webm","duration":60.,"generation":0});
+        r.movie.server_stream = true;
+        r.relay = Some(relay::Relay::new(&file).unwrap());
+        r.handle(
+            "host",
+            "Host",
+            &json!({"kind":"permissions","to":"guest","allow":["movie"]}),
+        );
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"replace_movie","size":0,"duration":60.}),
+        );
+        assert!(r.relay.is_some() && r.movie.generation == 0);
+        r.handle("guest", "Guest", &file);
+        assert_eq!(r.movie.source.as_deref(), Some("guest"));
+        r.handle(
+            "guest",
+            "Guest",
+            &json!({"kind":"stop_sharing","generation":1}),
+        );
+        assert!(r.movie.server_stream && r.relay.is_none());
+        let mut new = file;
+        new["generation"] = json!(2);
+        r.handle("host", "Host", &new);
+        assert!(r.relay.is_some());
     }
 }

@@ -243,3 +243,44 @@ dialog.screening{--bg:#0c0c0e;--line:#ffffff1c;--mint:var(--am);
   #panel #screen .viewer{padding:2px 6px;gap:6px}
   #panel .viewer #volume{display:none}
 }
+
+/* Room permissions */
+#panel #members{width:min(354px,96%);right:2%;max-height:min(68dvh,460px);overflow:auto;padding:12px;gap:4px;border-color:var(--ln)}
+#panel #members li{align-items:center;min-width:0;padding:8px}
+#panel #members li:has(button){padding:0}
+#panel #members .manageGuest,#panel #members .askControl{width:100%;padding:10px 9px;min-height:46px;height:auto;font-size:14px;background:#ffffff07;border-radius:10px}
+#panel .manageGuest span:first-child{text-align:left;flex:1;min-width:0;overflow-wrap:anywhere}
+#panel #members .manageGuest span:last-child{font-size:22px;color:var(--am);line-height:1}
+#panel #members .notReady,#panel #members .isReady{white-space:nowrap;font-size:12px;font-weight:400}
+#panel #members .notReady{color:#b6b3af}
+#members small{display:inline-block;font-size:11px;border-radius:6px;padding:2px 6px;margin:2px 3px;color:var(--am);background:#f4cf9015}
+#members .sharingBadge{color:#88ebc4;background:#55d69317}
+#members .requestBadge{display:block;width:fit-content;color:#19130a;background:var(--am)}
+#panel .hasRequest #count:before{content:"";display:inline-block;background:var(--am);width:7px;height:7px;margin-right:5px;border-radius:50%}
+#panel .meta .controlsButton{color:var(--am);border-color:#f4cf9055;background:#f4cf9014}
+#permissionNotice{position:absolute;top:54px;left:50%;transform:translateX(-50%);padding:9px 14px;max-width:94%;width:max-content;overflow-wrap:anywhere;border:1px solid #f4cf9044;border-radius:14px;color:var(--am);font-size:13px;background:#18181cf5;pointer-events:none;z-index:4;text-align:center}
+#permissionNotice:empty,.shareError:empty{display:none}
+#roomTools{width:min(92vw,430px);padding:22px;overscroll-behavior:contain}
+#roomTools h2{font-size:26px;overflow-wrap:anywhere}
+#roomTools .toolsClose{margin-left:auto;border-radius:50%;font-size:23px;padding:0;width:44px;flex:none}
+#roomTools p{font-size:14px;color:var(--mu);margin:12px 0 16px}
+#roomTools .grantList{display:grid}
+#roomTools .grantList label,#roomTools .speedChoice{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:49px;border-top:1px solid var(--ln);font-size:15px;cursor:pointer}
+#roomTools input[type=checkbox]{width:21px;height:21px;accent-color:var(--am);flex:none;cursor:pointer}
+#roomTools .toolsActions,#roomTools .guestActions{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}
+#roomTools .toolsActions button,#roomTools .guestActions button{padding:0 12px;flex:auto;font-size:14px}
+#roomTools .toolsActions input{width:110px;flex:1}
+#roomTools .toolsPrimary,#roomTools .remotePlay{background:var(--am);color:#181109}
+#roomTools .chooseShared{display:grid;gap:10px;margin-top:16px;font-weight:600}
+#roomTools .chooseShared input{width:100%;height:auto;font-size:14px;font-weight:400;color:var(--mu);padding:10px}
+#shareFile::file-selector-button{padding:10px 14px;border-radius:8px;border:0;margin-right:10px;color:var(--bg);background:var(--ink);cursor:pointer}
+#roomTools .removeGuest,#roomTools .stopSharing,#roomTools .shareMovie{width:100%;margin-top:10px}
+#roomTools .removeGuest,#roomTools .stopSharing{color:#ffada7;background:#ff79700c;border-color:#ff797035}
+#roomTools .shareError{color:var(--am)}
+@media(max-width:560px){
+  #roomTools:not(.screening):not(#leaveConfirm){width:100%;padding:26px var(--edge) max(18px,env(safe-area-inset-bottom))}
+}
+@media(max-width:370px){
+  #panel .meta:has(.controlsButton:not([hidden])) #playback{display:none}
+  #panel .meta .controlsButton{margin-right:auto}
+}
