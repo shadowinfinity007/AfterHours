@@ -1,0 +1,13 @@
+target/
+afterhours-online
+__pycache__/
+*.pyc
+.env*
+*.key
+*.pem
+*.log
+*.db
+*.mp4
+*.mkv
+*.webm
+!web/Movies/Room-test.webm
