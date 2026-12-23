@@ -32,6 +32,21 @@ function rooms(selected){
    modal.classList.add('invited')
    const id=inviteId(entry.get('join')||'')
    $('#roomLink').value=id
+   try{
+     const recent=JSON.parse(sessionStorage.ahLastRoom)
+     if(recent&&inviteId(recent.id)&&(!id||id===recent.id)&&Date.now()-recent.when<86400000){
+       $('#nick').value=recent.name
+       $('#roomLink').value=recent.id
+       $('#enter').textContent='Return to room'
+       $('#serverMode p').textContent='Request to rejoin '+recent.title+'. The host will need to admit you again.'
+       const reset=element('button','','Use another invite')
+       reset.onclick=()=>{
+         sessionStorage.removeItem('ahLastRoom')
+         entry.delete('join');history.replaceState(null,'','/guest');rooms()
+       }
+       $('#enter').after(reset)
+     }
+   }catch{}
    $('#inviteField').hidden=!!id
    $('#serverMode').onkeydown=e=>{
      if(e.key==='Enter'&&e.target.matches('#nick,#roomLink')){e.preventDefault();$('#enter').click()}
@@ -113,6 +128,7 @@ function rooms(selected){
    }
    function start(title,copy){
      pendingSocket=null;clearTimeout(deadline);started=true
+     if(guest)try{sessionStorage.ahLastRoom=JSON.stringify({id:host,name,title,when:Date.now()})}catch{}
      openSession(ws,{code:host,viewer:me,host,history:[],calls:false,relay:copy,paused:true,time:0,rate:1,ice,bitrate,title,
        url:copy?(demo||!file?'Room-test.webm':URL.createObjectURL(file)):null},file,film,null)
      if(!guest){
@@ -201,7 +217,7 @@ function openSession(ws,room,file,film,audio){
  }
  function problem(text){if(!active)return;status.textContent=text;if(!owner)retry.hidden=false}
  function follow(){
-   if(owner||!active||v.switchingTrack)return
+   if(owner||!active||returnRoom||v.switchingTrack)return
    if(relay){
      if(!v.readyState)return
      const pos=room.time+(room.paused?0:Math.min(2,(performance.now()-last)/1000)*room.rate)
@@ -359,27 +375,41 @@ function openSession(ws,room,file,film,audio){
    ws.onmessage=ev=>receiveMessage(JSON.parse(ev.data))
    ws.onclose=()=>{
      if(!active)return
-     closeCall?.();stop();status.textContent='Disconnected. Refresh this page to rejoin if the host is still online.'
+     returnRoom?.()
+     exitGuard?.dispose();exitGuard=null
+     closeCall?.();stop()
+     modal.close()
    }
    v.addEventListener('error',()=>problem('Playback failed. Check the codec or try another file.'))
    render(state)
-   if(owner){
-     const minimize=element('button','','Minimize')
-     minimize.id='minimize'
-     minimize.onclick=()=>{
-       v.pause()
-       if(!$('.exitCall').hidden)$('.exitCall').click()
-       const row=$('#liveRooms'),line=element('div','liveLine')
-       const back=element('button','','Return to room')
-       line.append(element('span','liveTitle',$('#file').textContent),back)
-       row.replaceChildren(line);row.hidden=false
-       returnRoom=back.onclick=()=>{
-         returnRoom=null;row.hidden=true;row.replaceChildren()
-         modal.showModal()
-       }
-       modal.close()
-       row.scrollIntoView({block:'center'})
+   const minimize=element('button','',owner?'Minimize':'−')
+   minimize.id=owner?'minimize':'minimizeGuest'
+   minimize.title='Minimize room'
+   minimize.setAttribute('aria-label','Minimize room')
+   minimize.onclick=()=>{
+     if(returnRoom||!active)return
+     let row=$('#liveRooms')
+     if(!row){row=element('summarybox');row.id='liveRooms';document.body.append(row)}
+     const line=element('div','liveLine'),back=element('button','','Return to room')
+     line.append(element('span','liveTitle',$('#file').textContent),back)
+     row.replaceChildren(line);row.hidden=false
+     returnRoom=back.onclick=()=>{
+       returnRoom=null;row.hidden=true;row.replaceChildren()
+       modal.showModal()
+       if(!owner)follow()
      }
+     v.pause()
+     if(!$('.exitCall').hidden)$('.exitCall').click()
+     modal.close()
+     row.scrollIntoView({block:'center'})
+     back.focus()
+   }
+   exitGuard=guardExit(owner,minimize.onclick,()=>{
+     exitGuard=null
+     modal.close()
+   })
+   if(!owner)$('#closeDialog').before(minimize)
+   if(owner){
      $('#inviteRow').append(minimize)
      function clock(e){
        if(active)send({kind:'paused',value:v.paused||v.readyState<3,time:v.currentTime,rate:v.playbackRate,seek:e?.type==='seeked'})

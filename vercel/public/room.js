@@ -9,7 +9,7 @@ const error = text => $('error').textContent = text
 const stop = stream => stream?.getTracks().forEach(t => t.stop())
 const viewers = new Map(), people = new Map(), outgoing = new Map(), incoming = new Map()
 const local = new MediaStream()
-let peer, me, movie, request, deadline, ended = false
+let exitGuard, peer, me, movie, request, deadline, ended = false
 
 if (!host) {
   $('start').textContent = 'Ask to join'
@@ -26,6 +26,7 @@ if (!host) {
 function finish(reason) {
   if (ended) return
   ended = true
+  exitGuard?.dispose()
   clearTimeout(deadline)
   stop(movie)
   stop(local)
@@ -33,12 +34,12 @@ function finish(reason) {
   $('room').hidden = true
   $('lobby').hidden = false
   $('start').disabled = false
-  $('start').textContent = 'Reload'
+  $('start').textContent = host?'Start another room':'Return to room'
   $('start').onclick = () => location.reload()
   error(reason)
 }
 window.addEventListener('pagehide', () => finish('Session closed.'))
-$('leave').onclick = () => finish('You left the screening.')
+$('leave').onclick = () => exitGuard?.ask()
 $('play').onclick = () => $('movie').play().then(() => $('play').hidden = true).catch(() => error('Tap the player to start.'))
 function showMovie(stream) {
   const player = $('movie')
@@ -150,6 +151,7 @@ function showRoom() {
   clearTimeout(deadline)
   $('lobby').hidden = true
   $('room').hidden = false
+  exitGuard=guardExit(host,null,()=>finish('You left the screening.'))
   $('badge').textContent = host ? 'Hosting' : 'Watching together'
   $('invite').hidden = $('share').hidden = !host
   message(host ? 'Share the movie tab with audio. Approve only friends you recognize.' : 'The host controls playback.')

@@ -2,8 +2,10 @@ const $=s=>document.querySelector(s), modal=$('dialog'), panel=$('#panel')
 const titles=['Dune: Part Two','The Dark Knight','Fight Club','The Godfather','Oppenheimer','The Fellowship of the Ring','Interstellar']
 let saved=[],timer,url,epoch=0
 try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
-let returnRoom,closeCall,finishPlayback,departRoom
+let exitGuard,returnRoom,closeCall,finishPlayback,departRoom
 function clean(){
+ exitGuard?.dispose();exitGuard=null
+ $('#minimizeGuest')?.remove()
  pendingSocket?.close();pendingSocket=null
  finishPlayback?.();finishPlayback=null
  closeCall?.();closeCall=null
@@ -19,8 +21,11 @@ modal.onclose=()=>{
  if(config.guest)rooms()
  else clean()
 }
-modal.oncancel=e=>{if(modal.classList.contains('invited'))e.preventDefault()}
-$('#closeDialog').onclick=()=>modal.close()
+modal.oncancel=e=>{
+ if(exitGuard||modal.classList.contains('invited'))e.preventDefault()
+ exitGuard?.ask()
+}
+$('#closeDialog').onclick=()=>exitGuard?exitGuard.ask():modal.close()
 
 // While minimized the live player still owns the dialog. Bring it back
 // before opening a different movie, so browsing cannot silently end a room.

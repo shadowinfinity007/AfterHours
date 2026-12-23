@@ -1,0 +1,14 @@
+dialog.exitCheck{box-sizing:border-box;background:linear-gradient(155deg,#23242a,#101115);width:min(410px,92vw);padding:26px;color:white;border:1px solid #ffffff24;border-radius:20px;box-shadow:0 24px 90px #000c;font:16px Arial;max-height:92dvh;overflow:auto}
+.exitCheck::backdrop{background:#030406bf;backdrop-filter:blur(6px)}
+.exitCheck h2{font:normal 30px Georgia;margin:0}
+.exitCheck p{line-height:1.5;color:#cccdd5;font-size:15px;margin:12px 0 22px}
+dialog.exitCheck button{display:block;width:100%;background:#ffffff10;color:#eee;border:1px solid #ffffff15;border-radius:11px;height:44px;margin:8px 0 0;font:600 15px Arial;cursor:pointer}
+dialog.exitCheck button[hidden]{display:none}
+dialog.exitCheck button.stay{background:#f4f4f5;color:#101114}
+dialog.exitCheck button.depart{background:transparent;color:#ffb4ac;border-color:transparent}
+dialog.exitCheck button:hover{filter:brightness(.88)}
+html:has(meta[data-guest]) body:has(#liveRooms:not([hidden])):before{display:none}
+html:has(meta[data-guest]) body>#liveRooms:not([hidden]){display:block!important;max-width:485px;margin:30vh auto 0;background:none}
+#liveRooms .liveLine{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#liveRooms .liveTitle{overflow-wrap:anywhere}
+#minimizeGuest{width:34px;justify-content:center;padding:0;height:34px}
