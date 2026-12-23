@@ -114,6 +114,7 @@ function nativeStart(){
    localStorage.ahProfile=name;location.reload()
  }
  pick.after(folder,profiles)
+ metadata=movieMetadata()
  try{const data=JSON.parse(localStorage['ah:'+profile]);saved=data.saved;historyMap=data.historyMap}catch{}
  const art=new Map()
  function browse(directory){
@@ -131,11 +132,15 @@ function nativeStart(){
        films.push({id,title,file:f,src:URL.createObjectURL(f),genres:[],cast:[],directors:[],prepared:true,overview:'On this device · '+Math.ceil(f.size/1048576)+' MB'})
      }
      if(!films.length){note.textContent='Choose a folder with MP4 or WebM movies.';return}
-     for(const f of films)f.poster=f.backdrop=art.get(key(f.file))
+     for(const f of films){
+       f.art=art.get(key(f.file))
+       f.wideArt=art.get(key(f.file)+'-backdrop')
+     }
+     metadata.import()
      document.body.classList.add('jf')
      $('main button:last-child').hidden=false
      buildDashboard()
-     note.textContent=films.length+' on this device'
+
    }
    input.click()
  }
@@ -149,7 +154,7 @@ function nativeStart(){
  $('main button:last-child').hidden=true
  $('body>article').replaceChildren()
  $('#recentHead h2').textContent='Your movies'
- $('body>article').textContent='Add films with matching JPG posters. Reopen the folder after refreshing to restore your library.'
+ $('body>article').textContent='Add movies to find posters and cast. Reopen the folder after refreshing to restore your library.'
  renderProgress()
 }
 function attachVideo(v,file){

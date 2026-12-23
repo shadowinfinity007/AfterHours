@@ -23,3 +23,11 @@ Run `node tests/stability.cjs` for rate and timing checks. After building, run `
 ### Movie controls
 
 In solo and hosted file screenings use Space or K to toggle playback and the left/right arrows to skip ten seconds. Double-tap the left or right edge on touch screens. Everyone can use M to mute, up/down to adjust volume, C for audio and captions, and F for fullscreen. Use the speech bubble in fullscreen to access chat and voice. Guest timelines follow the host. Subtitle files, styling and external audio delay are personal. Picture in picture and fullscreen depend on the browser. The separate tab-sharing client keeps its own controls.
+
+### Movie information
+
+On /host choose Movie info to enable automatic matching per browser profile. Library imports then send cleaned titles via /api/movies to Cinemeta. MetaHub serves artwork directly. No provider token is needed. Names such as Dune (2021).mp4 help disambiguate remakes. The original file and its path never go to the lookup API. Guests do not trigger searches.
+
+Use Fix match or Find movie info in film details for manual searches. Use local details removes a match and skips future automatic matching for that file. The browser stores results including artwork URLs, not offline image files. Stopping new searches retains saved matches. A matching local poster such as Film.jpg or landscape Film-backdrop.jpg has priority for Film.mp4. Open the folder again after a refresh.
+
+Run node tests/metadata.cjs to check title parsing and matching. A static local HTTP server can show the UI but online searches need the deployed Vercel function.

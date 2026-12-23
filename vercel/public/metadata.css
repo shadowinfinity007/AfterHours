@@ -1,0 +1,10 @@
+.matchInfo p{color:#c6c7cc;line-height:1.55;overflow-wrap:anywhere}
+.matchInfo div,.matchInfo form{display:flex;gap:9px;flex-wrap:wrap;margin:14px 0}
+.matchInfo input{width:0;min-width:110px}
+#matchList{max-height:45dvh;overflow:auto}
+#matchList button{width:100%;text-align:left;justify-content:flex-start;min-height:64px;height:auto;margin:5px 0;padding:8px 12px;white-space:normal}
+#matchList img{width:40px;height:60px;object-fit:cover;border-radius:5px}
+#onlineInfo,.matchInfo form button{background:white;color:#121317}
+#jfBar #movieInfo{color:#ebedf6}
+.filmSheet .metadataSource{font:12px Arial;color:#acafbc}
+.jf main p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}

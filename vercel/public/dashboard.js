@@ -88,10 +88,10 @@ function renderProgress(){
 function jfDetails(f){
   const p=progress(f)
   show(f.title,'<div class="filmArt" hidden></div><div class="facts"></div><p></p><dl></dl><div class="filmButtons"><button id="single"></button><button id="party">Watch together</button><button id="save"></button></div>')
-  modal.classList.add('filmSheet')
+  modal.classList.add('filmSheet');modal.currentFilm=f
   if(f.backdrop||f.poster){
     const art=$('.filmArt'),img=new Image()
-    img.alt='';img.onload=()=>{art.hidden=false};img.src=f.backdrop||f.poster;art.append(img)
+    img.alt='';img.onload=()=>{art.hidden=false};img.onerror=()=>{if(f.poster&&img.src!==f.poster)img.src=f.poster};img.src=f.backdrop||f.poster;art.append(img)
   }
   for(const fact of [description(f),f.rating,f.score?'★ '+Number(f.score).toFixed(1)+' / 10':'']){
     if(fact)$('.facts').append(element('span','',fact))
@@ -109,6 +109,10 @@ function jfDetails(f){
     $('#single').after(restart)
   }
   jfBookmark(f,$('#save'))
+  const match=element('button','',f.match?'Fix match':'Find movie info')
+  match.onclick=()=>metadata.correct(f)
+  $('.filmButtons').append(match)
+  if(f.match)panel.append(element('small','metadataSource','Details from Cinemeta · Artwork from MetaHub or your folder'))
 
 }
 function pickSlide(i){
@@ -119,9 +123,10 @@ function pickSlide(i){
     const img=new Image()
     img.onload=()=>{
       if(featured!==f)return
-      hero.style.setProperty('--art','url("'+f.backdrop+'")')
+      hero.style.setProperty('--art','url("'+img.src+'")')
       if(!matchMedia('(prefers-reduced-motion: reduce)').matches)hero.animate([{opacity:.48},{opacity:1}],{duration:550})
     }
+    img.onerror=()=>{if(f.poster&&img.src!==f.poster)img.src=f.poster}
     img.src=f.backdrop
   }
   $('main small').textContent='TONIGHT’S PICK'
