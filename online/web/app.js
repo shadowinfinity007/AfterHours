@@ -1,9 +1,12 @@
 const $=s=>document.querySelector(s), modal=$('dialog'), panel=$('#panel')
 const titles=['Dune: Part Two','The Dark Knight','Fight Club','The Godfather','Oppenheimer','The Fellowship of the Ring','Interstellar']
-let saved=[],url,epoch=0,disconnectRoom
+let saved=[],url,epoch=0,disconnectRoom,roomOwner=null
+const leaveDialog=$('#leaveConfirm'),homeNotice=$('#roomNotice')
 try{saved=JSON.parse(localStorage.afterhours||'[]')}catch{}
 function clean(){
  epoch++
+ roomOwner=null
+ if(leaveDialog.open)leaveDialog.close()
  disconnectRoom?.();disconnectRoom=undefined
  if($('video')){const old=$('video');old.pause();old.removeAttribute('src');old.load()}
  if(url){URL.revokeObjectURL(url);url=null}
@@ -355,6 +358,8 @@ function watch(ws,room,file,audio){
    v.pause();v.srcObject=null
  }
  disconnectRoom=stop
+ roomOwner=owner
+ homeNotice.hidden=true
  function ended(text){
    if(!active)return
    stop();status.textContent=text;retry.hidden=true
@@ -470,7 +475,12 @@ function watch(ws,room,file,audio){
    else if(m.kind.startsWith('call_'))calls.handle(m)
    else if(m.kind==='end'){
      presence(previousMembers?.get(room.host)||'Host',false)
-     ended('The host ended this screening.')
+     stop()
+     history.replaceState(null,'',location.pathname+location.search)
+     homeNotice.textContent='The host has ended the watch party.'
+     homeNotice.hidden=false
+     if(leaveDialog.open)leaveDialog.close()
+     modal.close()
    }
    else if(m.kind==='paused'){if(!owner){const changed=paused!==m.value
      paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()
@@ -735,7 +745,22 @@ $('#homeGo').onclick=joinHome;
 $('#homeCode').onkeydown=e=>{if(e.key==='Enter')joinHome()};
 lucide.createIcons();
 
-$('#close').onclick=()=>modal.close()
+function requestClose(){
+ if(roomOwner===null){modal.close();return}
+ $('#leaveTitle').textContent=roomOwner?'End watch party?':'Leave room?'
+ $('#leaveText').textContent=roomOwner?'Leaving will close the room and disconnect everyone.':'Are you sure you want to leave the watch party?'
+ $('#confirmLeave').textContent=roomOwner?'End room':'Leave room'
+ if(!leaveDialog.open)leaveDialog.showModal()
+}
+$('#close').onclick=requestClose
+modal.addEventListener('cancel',e=>{e.preventDefault();requestClose()})
+$('#cancelLeave').onclick=()=>leaveDialog.close()
+$('#confirmLeave').onclick=()=>{
+ leaveDialog.close()
+ history.replaceState(null,'',location.pathname+location.search)
+ clean()
+ modal.close()
+}
 panel.addEventListener('click',ev=>{
  const a=ev.target.closest('button')?.dataset.action
  if(a==='solo')play()

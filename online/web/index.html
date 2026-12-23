@@ -32,7 +32,19 @@ body{position:relative;isolation:isolate;min-height:100vh}
 <button type="button" id="roomOpen">Create room manually</button><input type=file id=homeMovie accept="video/*" hidden>
 <div id=homeJoin><label for=homeCode>Have an invite?</label><input id=homeCode placeholder="Paste it here"><button type=button id=homeGo>Join</button></div>
 <p class=fine>Up to five people, with chat, voice and video.</p><section class="film-shelf" aria-label="Featured films"><h2>For the love of cinema</h2><p>A curated collection of film artwork. Bring your own movie to watch together.</p><div class="film-grid"><figure class="film-card"><img src="/0.jpg" alt="Dune: Part Two poster" loading="lazy"><figcaption>Dune: Part Two<small>2024 · Sci-fi · 2h 46m</small></figcaption></figure><figure class="film-card"><img src="/1.jpg" alt="The Dark Knight poster" loading="lazy"><figcaption>The Dark Knight<small>2008 · Crime · 2h 32m</small></figcaption></figure><figure class="film-card"><img src="/2.jpg" alt="Fight Club poster" loading="lazy"><figcaption>Fight Club<small>1999 · Drama · 2h 19m</small></figcaption></figure><figure class="film-card"><img src="/3.jpg" alt="The Godfather poster" loading="lazy"><figcaption>The Godfather<small>1972 · Crime · 2h 55m</small></figcaption></figure><figure class="film-card"><img src="/4.jpg" alt="Oppenheimer poster" loading="lazy"><figcaption>Oppenheimer<small>2023 · Drama · 3h</small></figcaption></figure><figure class="film-card"><img src="/5.jpg" alt="The Fellowship of the Ring poster" loading="lazy"><figcaption>The Fellowship of the Ring<small>2001 · Fantasy · 2h 58m</small></figcaption></figure><figure class="film-card"><img src="/6.jpg" alt="Interstellar poster" loading="lazy"><figcaption>Interstellar<small>2014 · Sci-fi · 2h 49m</small></figcaption></figure><figure class="film-card"><img src="/8.svg" alt="Inception title artwork" loading="lazy"><figcaption>Inception<small>2010 · Sci-fi · 2h 28m</small></figcaption></figure></div></section></main>
+<p id="roomNotice" role="status" hidden></p>
 <dialog><div><h2 id="heading"></h2><em></em><button type=button aria-label="Close" id="close"><i data-lucide="x"></i></button></div><section id="panel"></section></dialog>
+<dialog id="leaveConfirm" aria-labelledby="leaveTitle" aria-describedby="leaveText">
+<h2 id="leaveTitle">Leave room?</h2><p id="leaveText"></p>
+<div class="leaveActions"><button type="button" id="cancelLeave" autofocus>Cancel</button><button type="button" id="confirmLeave">Leave room</button></div>
+</dialog>
+<style>
+#leaveConfirm{width:min(90vw,420px);padding:24px;height:auto}
+#leaveConfirm .leaveActions{display:flex;gap:12px;justify-content:flex-end;margin-top:20px}
+#leaveConfirm button{cursor:pointer;justify-content:center}
+#confirmLeave{background:#b91c1c;color:white;border-color:#b91c1c}
+#roomNotice:not([hidden]){position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:20;background:#202020;color:white;border:1px solid #555;padding:14px 20px;border-radius:8px;max-width:90vw;text-align:center}
+</style>
 <script src="/icons.js"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box}

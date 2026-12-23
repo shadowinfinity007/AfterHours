@@ -180,7 +180,12 @@ with ExitStack() as stack:
     assert g.evaluate("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1")
     print('PASS pause/resume, chat and late join')
     h.click('#close')
-    for p in (g,late):expect(p.locator('#count')).to_have_text('Room closed')
+    expect(h.locator('#leaveTitle')).to_have_text('End watch party?')
+    h.click('#cancelLeave')
+    expect(h.locator('#leaveConfirm')).not_to_be_visible()
+    h.click('#close')
+    h.click('#confirmLeave')
+    for p in (g,late):expect(p.locator('#roomNotice')).to_have_text('The host has ended the watch party.')
     if 'direct' not in sys.argv:assert g.request.get(src).status==404
     bad=page(True)
     bad.goto(invite)
