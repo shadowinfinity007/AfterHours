@@ -13,7 +13,7 @@ function clean(){
  modal.classList.remove('screening')
  panel.classList.remove("cinema");panel.replaceChildren()
 }
-modal.onclose=clean
+modal.onclose=()=>{if(!modal.open)clean()}
 function show(title,html){
  clean();$('#heading').textContent=title;panel.innerHTML=html
  filePickers(panel)
@@ -98,7 +98,8 @@ function play(){
  }
 }
 
-function rooms({file=null,invite=null}={}){
+function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
+ if(!accounts.guard())return
  const invited=!!(invite||entry.get('join')) && !file
  show('Watch together',
    '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
@@ -108,6 +109,7 @@ function rooms({file=null,invite=null}={}){
    '<button id="create">Create room</button></div>'+
    '<div id="joinZone" class="bar"><input id="code" aria-label="Room invite" placeholder="Paste invite or code"><button id="join">Join</button></div>'+
    '<p id="status" role="status"></p><p id="note"></p>')
+ try{if(accounts.uid)$('#nick').value=localStorage.getItem('nickname:'+accounts.uid)||''}catch{}
  $('#hostZone').hidden=invited
  $('#code').value=invite||entry.get('join')||''
  if(file){const dt=new DataTransfer();dt.items.add(file);$('#movie').files=dt.files;$('#movie').dispatchEvent(new Event('change',{bubbles:true}));}
@@ -138,6 +140,9 @@ function rooms({file=null,invite=null}={}){
      try{audio=new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{})}
      catch{setBusy(false);status.textContent='Try hosting in Chrome on a computer.';return}
    }
+   let token
+   try{token=await accounts.token()}catch(err){audio?.close();status.textContent=err.message;setBusy(false);return}
+   if(e!==epoch){audio?.close();return}
    let ws
    try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')}
    catch{setBusy(false);audio?.close();status.textContent='Open this page through the AfterHours server.';return}
@@ -163,7 +168,7 @@ function rooms({file=null,invite=null}={}){
      }).catch(()=>{if(e===epoch&&disconnectRoom===null)status.textContent='Room server unavailable or outdated. Check /connection-info and hosting logs.'})
    }
    const mime=/\.webm$/i.test(file?.name)?'video/webm':/\.(mp4|m4v)$/i.test(file?.name)?'video/mp4':file?.type
-   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime}:{kind:'join',code,name}))}
+   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime,token}:{kind:'join',code,name,token}))}
    ws.onmessage=ev=>{
      if(e!==epoch)return
      const data=JSON.parse(ev.data)
@@ -171,11 +176,16 @@ function rooms({file=null,invite=null}={}){
      if(data.kind!=='ready')return
      clearTimeout(timeout)
      disconnectRoom=null
+     entry.delete('join')
+     if(location.hash.startsWith('#join='))history.replaceState(null,'',location.pathname+location.search)
+     try{if(accounts.uid)localStorage.setItem('nickname:'+accounts.uid,name)}catch{}
      watch(ws,data,file,audio)
+     if(rejoin&&joinCall)$('#callJoin').click()
    }
  }
  $('#create').onclick=()=>enter(true)
  $('#join').onclick=()=>enter(false)
+ if(rejoin)enter(false)
  $('#code').onkeydown=ev=>{if(ev.key==='Enter')$('#join').click()}
 }
 
@@ -488,7 +498,15 @@ function watch(ws,room,file,audio){
      clock();follow(changed||m.seek);if(!relay)$('#elapsed').textContent=stamp(m.time)}}
    else schedule(m)
  }
- ws.onclose=()=>ended('Disconnected. Close this window and reopen the invite or create a fresh room.')
+ ws.onclose=()=>{
+   if(owner||!accounts.enabled)return ended('Disconnected. Close this window and reopen the invite or create a fresh room.')
+   stop()
+   if(leaveDialog.open)leaveDialog.close()
+   homeNotice.dataset.network='1'
+   homeNotice.textContent='Connection lost. Checking for your room…'
+   homeNotice.hidden=false
+   modal.close()
+ }
  $('form').onsubmit=ev=>{
    ev.preventDefault()
    const input=$('form input')
@@ -766,4 +784,4 @@ panel.addEventListener('click',ev=>{
  if(a==='solo')play()
  if(a==='room')rooms()
 })
-if(entry.has('join')||entry.has('host'))rooms()
+accounts.ready.then(()=>{if(entry.has('join')||entry.has('host'))rooms()})

@@ -1,5 +1,6 @@
 //! AfterHours online. Serve a fixed UI and broker connections. Movie bytes come only from consenting host browsers.
 mod party;
+mod accounts;
 
 use axum::{
     Router,
@@ -25,6 +26,7 @@ use tokio::{
 };
 
 struct App {
+    accounts: Option<accounts::Accounts>,
     origin: String,
     rooms: Mutex<party::Rooms>,
     limit: Arc<Semaphore>,
@@ -80,7 +82,7 @@ async fn socket(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUp
         })
 }
 
-async fn protect(req: Request, next: Next) -> Response {
+async fn protect(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     h.insert(
@@ -96,7 +98,7 @@ async fn protect(req: Request, next: Next) -> Response {
         "permissions-policy",
         HeaderValue::from_static("microphone=(self), camera=(self), geolocation=()"),
     );
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&format!("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self' {} ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",app.accounts.as_ref().map_or("",accounts::Accounts::origin))).unwrap());
     res
 }
 
@@ -166,6 +168,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Invalid STUN_URL".into());
     }
     let app = Arc::new(App {
+        accounts: accounts::Accounts::load()?,
         origin: origin.clone(),
         rooms: Mutex::default(),
         limit: Arc::new(Semaphore::new(128)),
@@ -176,6 +179,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut router = Router::new()
         .route("/", get(home))
         .route("/index.html", get(home))
+        .route("/account-config",get(accounts::config))
+        .route("/ongoing",get(accounts::dashboard))
+        .route("/account.js",get(|| async {script(include_str!("../web/account.js"))}))
+        .route("/auth-sdk.js",get(|| async {script(include_str!("../web/auth-sdk.js"))}))
         .route("/health", get(|| async { "ok" }))
         .route("/connection-info", get(|State(app): State<Arc<App>>| async move {
             axum::Json(json!({"version": env!("CARGO_PKG_VERSION"), "origin": app.origin, "relay": app.relay, "turn": app.turn.is_some()}))
@@ -213,7 +220,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if local {
         println!("Local test only. Open on this laptop:\n{origin}/");
     } else {
-        println!("Ready behind an HTTPS proxy for {origin}. Anyone can create a room.");
+        println!("Ready behind an HTTPS proxy for {origin}. Account configuration loaded.");
     }
     if app.turn.is_none() {
         println!("WebRTC has no TURN relay configured.")
@@ -222,7 +229,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Ctrl+C stops all rooms.");
     axum::serve(
         listener,
-        router.with_state(app).layer(middleware::from_fn(protect)),
+        router.with_state(app.clone()).layer(middleware::from_fn_with_state(app.clone(),protect)),
     )
     .await?;
     Ok(())

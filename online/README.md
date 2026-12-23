@@ -1,3 +1,15 @@
+## auth-rejoin branch
+
+Use a separate Render Web Service for testing. Select auth-rejoin, Docker, root online, and a single instance. Set PUBLIC_ORIGIN to the new service HTTPS origin. Set ENABLE_FILE_RELAY=1 only if you want hosted file relay.
+
+Create a Supabase project and enable Email/Password and email confirmation. In Auth URL Configuration use the new Render address as Site URL. Set SUPABASE_URL to the project URL (https://PROJECT.supabase.co) and SUPABASE_PUBLISHABLE_KEY to its sb_publishable_ key on Render. Both are public values. Never supply service role credentials. No tables or SQL needed. Configure SMTP for delivery to friends if your project's default mail service restricts recipients.
+
+Open an invite, sign up, confirm your email, then sign in on the original invite tab. On a different device, sign in to the same account to see active rooms you previously entered. Rejoin call enters as a listener. You can enable devices manually. A transferred session disconnects the old device. Display names are nicknames, not verified identities.
+
+The host laptop must stay online. Ending or losing the host session, server restart, or deployment clears the room and links. Guests who leave deliberately can also rejoin while a room lasts. One server process keeps membership in memory. The dashboard refreshes on reconnect, on return and every 30 seconds while visible. An invite is still required for first entry. The auth-free local preview is available only when no auth variables or PUBLIC_ORIGIN are set.
+
+Run cargo build --locked then python tests/rejoin.py with Playwright and Chromium for the local test. A loopback fixture takes the place of Supabase only in debug mode. web/auth-sdk.js bundles @supabase/auth-js 2.121.0. Rebuild in a separate directory with that package and esbuild 0.28.2 installed. Put export {AuthClient} from "@supabase/auth-js" in entry.js and run npx esbuild entry.js --bundle --minify --global-name=AfterAuth --outfile=auth-sdk.js.
+
 # AfterHours 0.5.2 beta | Movies, chat and calls
 
 This is a separate Rust server and a copy of the AfterHours interface. Extract the ZIP into your existing AfterHours checkout. It adds only the online directory. It leaves the earlier index.html, backend and room.py alone.
@@ -58,7 +70,7 @@ Use a single persistent container behind an HTTPS endpoint with WebSocket suppor
 | STUN_URL | Optional WebRTC override. Hosted WebRTC defaults to stun:stun.l.google.com:19302. |
 | TURN_URLS and TURN_SECRET | Optional for WebRTC. Comma-separated turn: or turns: URLs and a matching coturn REST shared secret of at least 24 characters. Use a properly restricted, quota-limited relay. Short-lived credentials are provided to WebRTC participants. |
 
-Once the HTTPS endpoint is live, open it and select **Watch together**. Anyone can create a room without a key. Choose Server stream if enabled. Send only the guest invite. Test using one device on mobile data and another on Wi-Fi. Guests need only a compatible browser. Do not forward the local HTTP port directly to the internet. Room creation is public; use trusted guests and configure abuse protection before exposing the service. Set traffic and spending limits on your hosting service.
+Once the HTTPS endpoint is live, open it and select **Watch together**. A verified account is required on hosted servers. Choose Server stream if enabled. Send only the guest invite. Test using one device on mobile data and another on Wi-Fi. Guests need only a compatible browser. Do not forward the local HTTP port directly to the internet. Room creation is public; use trusted guests and configure abuse protection before exposing the service. Set traffic and spending limits on your hosting service.
 
 ## Rebuild and check
 

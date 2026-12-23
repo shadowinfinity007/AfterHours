@@ -25,8 +25,22 @@ body{position:relative;isolation:isolate;min-height:100vh}
 @media(max-width:700px){.film-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.home #drop{width:100%}body::before{background-position:center,center,65% top}.featured-copy{font-size:14px}}
  .cinema-backdrop{position:absolute;inset:0 0 auto;height:min(850px,100vh);overflow:hidden;z-index:-1;pointer-events:none;background:#0a0908}.cinema-backdrop img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:center 35%;opacity:0;transform:scale(1.035);transition:opacity 1.2s ease,transform 6s ease-out}.cinema-backdrop img.active{opacity:1;transform:scale(1.1)}.cinema-backdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0a0908ed 5%,#0a090899 45%,#0a090833),linear-gradient(0deg,#0a0908,transparent 65%)}.featured-copy,.featured-kicker{transition:opacity .35s ease}.cinema-toggle{font-size:12px;margin-bottom:12px}@media(prefers-reduced-motion:reduce){.cinema-backdrop img{transform:none!important;transition:none!important}}
 </style>
-<div class="cinema-backdrop" aria-hidden="true"><img class="active" src="/hero.jpg" alt=""><img alt=""></div><header class=top><b>AfterHours</b><button type=button id=solo><i data-lucide="play"></i>Play solo</button></header>
-<main class=home><p class="featured-kicker">Tonight’s pick · Interstellar</p><h1>Watch a film together,<br>wherever you are.</h1>
+<div class="cinema-backdrop" aria-hidden="true"><img class="active" src="/hero.jpg" alt=""><img alt=""></div><header class=top><b>AfterHours</b><button type=button id=solo><i data-lucide="play"></i>Play solo</button><button type="button" id="account" hidden>Sign in</button></header>
+<main class=home>
+<section id="ongoing" hidden aria-label="Ongoing watch parties"><h2>Still watching</h2><div id="liveRooms"></div></section>
+<style>
+#ongoing{max-width:540px;margin:0 0 26px}
+#ongoing h2{font:24px Georgia,serif;margin:0 0 12px}
+#liveRooms article{display:flex;align-items:center;gap:14px;justify-content:space-between;padding:12px 16px;margin-bottom:8px;border:1px solid #494337;border-radius:12px;background:#181614ed}
+#liveRooms strong{overflow-wrap:anywhere}
+#liveRooms strong:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#68d79d;margin-right:10px}
+#liveRooms button,#submitAuth{background:#edce91;color:#19140d;font-weight:600}
+#panel #credentials{display:grid;gap:12px;grid-template-columns:1fr}
+#panel #credentials input{width:100%}
+#account[hidden],#ongoing[hidden]{display:none}
+.top{flex-wrap:wrap;height:auto;min-height:80px}
+#account,#liveRooms button{cursor:pointer}
+</style><p class="featured-kicker">Tonight’s pick · Interstellar</p><h1>Watch a film together,<br>wherever you are.</h1>
 <p class="featured-copy"><strong>Interstellar</strong> · 2014 · 2h 49m · Science fiction<br>A former pilot joins a mission beyond Earth to find a future for humanity.</p>
 <button type="button" class="cinema-toggle" id="backgroundToggle">Pause backgrounds</button><button type=button id=drop><i data-lucide="film"></i>Drop a movie to open a room<small>Or click to choose one. MP4, M4V or WebM.</small></button>
 <button type="button" id="roomOpen">Create room manually</button><input type=file id=homeMovie accept="video/*" hidden>
@@ -300,4 +314,4 @@ dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
 
 #roomOpen{margin-top:16px} #panel .dropMovie{grid-column:1/-1} #panel .fileBrowse{flex-shrink:0} #panel #hostZone{margin:16px 0} #panel .playerActions{min-width:0} #panel #hostMedia{background:var(--sur)}
 </style>
-<script src="/calls.js"></script><script src="/app.js"></script><script src="/backgrounds.js"></script></html>
+<script src="/calls.js"></script><script src="/auth-sdk.js"></script><script src="/account.js"></script><script src="/app.js"></script><script src="/backgrounds.js"></script></html>

@@ -28,6 +28,7 @@ struct Member {
 
 const CALL_LIMIT: usize = 4;
 pub struct Party {
+    accounts: HashMap<String,String>,
     host: String,
     people: HashMap<String, Tx>,
     history: VecDeque<Value>,
@@ -243,6 +244,19 @@ fn trim(s: &str, n: usize) -> String {
         .collect()
 }
 
+pub fn ongoing(rooms:&Rooms,uid:&str)->Value{
+    let mut out=vec![];
+    for (code,r) in rooms {
+        if let Some(id)=r.accounts.get(uid) {
+            if id!=&r.host {
+                out.push(json!({"code":code,"host":r.members[&r.host].name,"count":r.people.len(),
+                    "call":r.members.iter().any(|(key,m)|key!=id && m.call.is_some())}));
+            }
+        }
+    }
+    Value::Array(out)
+}
+
 async fn register(
     app: &App,
     hello: &Value,
@@ -250,6 +264,10 @@ async fn register(
     name: &str,
     tx: Tx,
 ) -> Result<String, &'static str> {
+    let uid=if let Some(auth)=&app.accounts {
+        Some(auth.user(hello["token"].as_str().unwrap_or("")).await.map_err(|status|
+            if status==axum::http::StatusCode::UNAUTHORIZED{"Sign in again to enter the room."}else{"Cannot verify your account. Retry shortly."})?)
+    }else{None};
     let mut rooms = app.rooms.lock().await;
     let host = hello["kind"] == "create";
     let code = if host {
@@ -260,6 +278,7 @@ async fn register(
         rooms.insert(
             key.clone(),
             Party {
+                accounts: HashMap::new(),
                 host: id.into(),
                 people: HashMap::new(),
                 history: VecDeque::new(),
@@ -286,6 +305,18 @@ async fn register(
     let room = rooms
         .get_mut(&code)
         .ok_or("This invite is invalid or the host has left.")?;
+    if let Some(uid)=uid {
+        // Keep an account's seat across network drops. A fresh socket supersedes a stale one.
+        if let Some(old)=room.accounts.get(&uid).cloned(){
+            if old==room.host{return Err("This account is already hosting this room.")}
+            if room.people.remove(&old).is_some(){
+                room.members.remove(&old);
+                if let Some(r)=&mut room.relay{r.revoke(&old)}
+                room.send(&room.host,json!({"kind":"left","id":old}));
+            }
+        }else if room.accounts.len()>=512{return Err("Room membership limit reached.")}
+        if room.people.len()<LIMIT{room.accounts.insert(uid,id.into());}
+    }
     if room.people.len() >= LIMIT {
         return Err("Room full. Four guests can watch with the host.");
     }
@@ -319,7 +350,7 @@ async fn register(
 async fn leave(app: &App, code: &str, id: &str) {
     let mut rooms = app.rooms.lock().await;
     if let Some(room) = rooms.get_mut(code) {
-        room.people.remove(id);
+        if room.people.remove(id).is_none(){return}
         room.members.remove(id);
         if let Some(r) = &mut room.relay {
             r.revoke(id)
@@ -392,6 +423,7 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
                         if v["kind"]=="retry"{retries+=1;if retries>2{continue}}
                         let mut rooms=app.rooms.lock().await;
                         let Some(room)=rooms.get_mut(&code) else{break};
+                        if !room.people.contains_key(&id){break}
                         room.handle(&id,name,&v);
                         continue
                     }
@@ -415,6 +447,7 @@ mod tests {
     use super::*;
     fn sample() -> Party {
         Party {
+            accounts: HashMap::new(),
             host: "host".into(),
             people: HashMap::new(),
             history: VecDeque::new(),
