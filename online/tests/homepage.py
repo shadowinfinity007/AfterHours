@@ -37,7 +37,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
                 if hosted:expect(page.locator('#account')).to_be_visible()
                 assert page.evaluate('''() => {
                   const bar=document.querySelector('.top')
-                  return [...bar.children].every(n=>n.hidden||Math.abs(n.getBoundingClientRect().top+
+                  return [...bar.children].every(n=>n.hidden||getComputedStyle(n).position==='fixed'||Math.abs(n.getBoundingClientRect().top+
                     n.offsetHeight/2-bar.getBoundingClientRect().top-bar.offsetHeight/2)<2)
                 }''')
                 page.click('#next')

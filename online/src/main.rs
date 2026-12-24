@@ -98,7 +98,7 @@ async fn protect(State(app): State<Arc<App>>, req: Request, next: Next) -> Respo
         "permissions-policy",
         HeaderValue::from_static("microphone=(self), camera=(self), geolocation=()"),
     );
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&format!("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: https://*.giphy.com; connect-src 'self' https://api.giphy.com {} ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",app.accounts.as_ref().map_or("",accounts::Accounts::origin))).unwrap());
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&format!("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: https://*.giphy.com https://*.googleusercontent.com; connect-src 'self' https://api.giphy.com {} ws://127.0.0.1:* wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",app.accounts.as_ref().map_or("",accounts::Accounts::origin))).unwrap());
     res
 }
 

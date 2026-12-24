@@ -193,11 +193,11 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
      try{audio=new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{})}
      catch{setBusy(false);status.textContent='Try hosting in Chrome on a computer.';return}
    }
-   let token,mime
+   let token,mime,duration
    try{
      if(owner){
        status.textContent='Checking movie…'
-       mime=(await checkMovie(file,relay)).mime
+       ;({mime,duration}=await checkMovie(file,relay))
        if(e!==epoch||file!==$('#movie')?.files[0]||mode.value!==(relay?'relay':'direct')){
          audio?.close();setBusy(false);status.textContent='Selection changed. Press Create room to continue.';return
        }
@@ -230,7 +230,7 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
          : 'Server is reachable, but WebSocket upgrade failed. Check the hosting proxy and WebSocket support.'
      }).catch(()=>{if(e===epoch&&disconnectRoom===null)status.textContent='Room server unavailable or outdated. Check /connection-info and hosting logs.'})
    }
-   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime,token}:{kind:'join',code,name,token}))}
+   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime,duration,token}:{kind:'join',code,name,token}))}
    ws.onmessage=ev=>{
      if(e!==epoch)return
      const data=JSON.parse(ev.data)
@@ -433,7 +433,7 @@ function watch(ws,room,file,audio,name){
  const toolbar=$('.meta')
  toolbar.append($('#readyToggle'),$('#cinemaToggle'))
  const tools=roomControls({room,owner,send,playbackAction,offerMovie,
-   state:()=>({source,generation,paused,rate})})
+   state:()=>({source,generation,paused,rate,duration,currentTime:relay?v.currentTime:position})})
  const chatBar=$('.socialBar')
  chatBar.prepend(Object.assign(document.createElement('strong'),{textContent:'Chat'}))
  conversation.append($('#callsPanel'),chatBar,$('#reactionBurst'),log,$('form'),$('#note'))

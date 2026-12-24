@@ -3,6 +3,43 @@ const accounts=(()=>{
  const el=id=>document.getElementById(id)
  const account=el('account'), board=el('ongoing'), list=el('liveRooms')
  let client,session,version=0,signup=false,configured=true
+ const tabs=document.querySelectorAll('#tabs button')
+ const roomState=el('roomState')
+ function navigate(page){
+   for(const tab of tabs){
+     if(tab.dataset.page===page)tab.setAttribute('aria-current','page')
+     else tab.removeAttribute('aria-current')
+   }
+   document.querySelectorAll('.intro,.film-shelf').forEach(node=>node.hidden=page!=='home')
+   el('roomsPage').hidden=page!=='rooms'
+   el('accountPage').hidden=page!=='account'
+   document.body.classList.toggle('insideTab',page!=='home')
+   if(page==='rooms')refresh()
+   window.scrollTo(0,0)
+ }
+ for(const tab of tabs)tab.onclick=()=>navigate(tab.dataset.page)
+ el('profile').onclick=()=>navigate('account')
+ el('findRoom').onclick=()=>{navigate('home');el('roomOpen').click()}
+ el('mobileSolo').onclick=()=>el('solo').click()
+ el('authAction').onclick=()=>account.click()
+ function identity(user){
+   const meta=user?.user_metadata||{}
+   const name=[meta.full_name,meta.name,user?.email?.split('@')[0]].find(x=>typeof x==='string'&&x.trim())?.trim()||'Member'
+   el('profile').hidden=!user
+   document.body.classList.toggle('signedIn',!!user)
+   el('fullName').textContent=el('profileName').textContent=user?name:'Guest'
+   el('emailAddress').textContent=user?.email||'Sign in to keep track of your rooms.'
+   el('authAction').textContent=user?'Sign out':'Sign in'
+   const avatar=el('avatar')
+   avatar.textContent=Array.from(name)[0].toUpperCase()
+   const picture=meta.avatar_url||meta.picture
+   if(user&&typeof picture==='string'&&/^https:\/\/lh[0-9]+\.googleusercontent\.com\//.test(picture)){
+     const photo=new Image()
+     photo.alt='';photo.referrerPolicy='no-referrer'
+     photo.onerror=()=>photo.remove()
+     photo.src=picture;avatar.append(photo)
+   }
+ }
  const pendingKey='afterhours.oauth.room'
  function login(request=null,message=''){
    signup=false
@@ -102,19 +139,27 @@ const accounts=(()=>{
      })
      list.replaceChildren(...cards)
      board.hidden=!cards.length
+     roomState.hidden=!!cards.length
+     roomState.textContent='No ongoing rooms. Rooms you join will appear here while the host is online.'
      if(homeNotice.dataset.network){
        homeNotice.textContent=cards.length?'Connection restored. Choose a room to rejoin.':'No ongoing rooms found.'
        delete homeNotice.dataset.network
      }
    }catch{
-     if(v===version){board.hidden=false;list.textContent='Unable to check rooms. Retrying…'}
+     if(v===version){roomState.hidden=true;board.hidden=false;list.textContent='Unable to check rooms. Retrying…'}
    }
  }
  function update(s){
    version++
    if(session?.user.id!==s?.user.id){list.replaceChildren();board.hidden=true}
    if(session&&!s&&modal.open){clean();modal.close()}
+   if(session?.user.id!==s?.user.id){
+     roomState.hidden=false
+     roomState.textContent=s?'Checking for ongoing rooms…':'Sign in to see your ongoing rooms.'
+     if(!s)navigate('home')
+   }
    session=s
+   identity(s?.user)
    if(s&&modal.open)el('credentials')?.dispatchEvent(new Event('authenticated'))
    account.textContent=s?'Sign out':'Sign in'
    account.title=s?.user.email||''
@@ -152,7 +197,13 @@ const accounts=(()=>{
      const response=await fetch('/account-config',{cache:'no-store'})
      if(!response.ok)throw Error()
      const cfg=await response.json()
-     if(!cfg){configured=false;return}
+     if(!cfg){
+       configured=false
+       roomState.textContent='Use an invite to join a local room.'
+       el('authAction').hidden=true
+       el('emailAddress').textContent='Accounts are disabled on this server.'
+       return
+     }
      client=new AfterAuth.AuthClient({url:cfg.url+'/auth/v1',headers:{apikey:cfg.key},storageKey:'afterhours-'+cfg.url,flowType:'pkce',detectSessionInUrl:false})
      const callback=await finishRedirect()
      client.onAuthStateChange((event,s)=>update(s))

@@ -26,6 +26,28 @@ function roomControls({room,owner,send,state,playbackAction,offerMovie}){
  launch.hidden=true
  document.querySelector('#readyToggle').before(launch)
  let grants=[],editing=null,me,feedbackTimer
+ // Keep delegated actions inside the fullscreen wrapper. Use the same
+ // server-authorized commands as the Controls sheet, never local seeks.
+ const bar=el('div',null,'guestBar')
+ bar.hidden=true
+ const act=(key,value)=>{if(grants.includes(key)&&state().source)playbackAction(key,value)}
+ const toggle=button('Play',()=>act('play',state().paused),'guestPlay')
+ const back=button('−10',()=>act('skip',-10),'guestBack')
+ const ahead=button('+10',()=>act('skip',10),'guestAhead')
+ back.setAttribute('aria-label','Back 10 seconds')
+ ahead.setAttribute('aria-label','Forward 10 seconds')
+ const seek=el('input')
+ seek.type='range';seek.min=0;seek.step='0.1'
+ seek.setAttribute('aria-label','Seek movie')
+ let dragging=false
+ seek.oninput=()=>{dragging=true}
+ seek.onchange=()=>{dragging=false;act('seek',Number(seek.value))}
+ seek.onblur=seek.onpointercancel=()=>{dragging=false}
+ bar.append(back,toggle,ahead,seek)
+ if(!owner){
+   document.querySelector('#screen .viewer').before(bar)
+   document.querySelector('#screen video').addEventListener('timeupdate',sync)
+ }
  const notice=el('p')
  notice.id='permissionNotice';notice.setAttribute('role','status')
  document.querySelector('#roomHeader').after(notice)
@@ -149,6 +171,18 @@ function roomControls({room,owner,send,state,playbackAction,offerMovie}){
    sync()
  }
  function sync(){
+   if(!owner){
+     const s=state()
+     back.hidden=ahead.hidden=!grants.includes('skip')
+     toggle.hidden=!grants.includes('play')
+     toggle.textContent=s.paused?'Play':'Pause'
+     seek.hidden=!grants.includes('seek')||!(s.duration>0)
+     bar.hidden=!s.source||(back.hidden&&toggle.hidden&&seek.hidden)
+     if(!seek.hidden&&!dragging){
+       seek.max=String(s.duration)
+       seek.value=String(s.currentTime)
+     }
+   }
    if(!sheet.open||editing!==room.viewer)return
    const play=sheet.querySelector('.remotePlay'),speed=sheet.querySelector('select')
    if(play)play.textContent=state().paused?'Play':'Pause'
@@ -159,10 +193,10 @@ function roomControls({room,owner,send,state,playbackAction,offerMovie}){
    if(!me)return
    if(editing&&!people.some(p=>p.id===editing))close()
    if(me.grants.join()!==grants.join()){
-     grants=me.grants
+     grants=me.grants;dragging=false;sync()
      if(sheet.open)close()
      launch.hidden=!grants.length
-     announce(grants.length?'Your permissions changed. Open Controls to use them.':'The host removed your controls.')
+     announce(grants.length?'Your playback permissions changed.':'The host removed your controls.')
    }
    const requests=people.filter(p=>p.requesting)
    if(owner&&requests.some(p=>!lastRequests.has(p.id))){
@@ -192,6 +226,8 @@ function roomControls({room,owner,send,state,playbackAction,offerMovie}){
    li.append(ask);list.append(li)
  }
  return {roster,row,footer,sync,announce,
-   changed(){if(sheet.open)close()},
-   stop(){clearTimeout(feedbackTimer);close();sheet.remove();launch.remove();notice.remove()}}
+   changed(){dragging=false;if(sheet.open)close()},
+   stop(){
+     document.querySelector('#screen video')?.removeEventListener('timeupdate',sync)
+     bar.remove();clearTimeout(feedbackTimer);close();sheet.remove();launch.remove();notice.remove()}}
 }

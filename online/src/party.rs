@@ -309,7 +309,11 @@ async fn register(
             Party {
                 accounts: HashMap::new(),
                 host: id.into(),
-                movie: controls::Movie::new(id, hello["relay"] == true),
+                movie: {
+                    let mut movie = controls::Movie::new(id, hello["relay"] == true);
+                    movie.duration = hello["duration"].as_f64().unwrap_or(0.).clamp(0., 1e7);
+                    movie
+                },
                 people: HashMap::new(),
                 history: VecDeque::new(),
                 members: HashMap::new(),

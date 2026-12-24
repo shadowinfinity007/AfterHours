@@ -301,12 +301,26 @@ dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
     <path d="M25 22.5A12 12 0 1 1 25.7 10" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
     <path d="M13 9.8a1 1 0 0 1 1.51-.87l10.15 6.2a1 1 0 0 1 0 1.74l-10.15 6.2A1 1 0 0 1 13 22.2Z" fill="currentColor"/>
   </svg>AfterHours</b>
+  <nav id="tabs" aria-label="Main">
+    <button data-page="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>Home</button>
+    <button data-page="rooms"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2ZM16 4a4 4 0 0 1 0 8m2 3q4 1 4 6h-3"/></svg>Rooms</button>
+    <button data-page="account"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3.5"/><path d="M5 19q7-9 14 0"/></svg>Account</button>
+  </nav>
+  <button type="button" id="profile" hidden><span id="profileName"></span><span id="avatar"></span></button>
   <button type="button" id="solo"><i data-lucide="play"></i>Play solo</button>
   <button type="button" id="account" hidden>Sign in</button>
 </header>
 <main class="home">
-  <section id="ongoing" hidden aria-label="Ongoing watch parties">
-    <h2>Still watching</h2><div id="liveRooms"></div>
+  <section id="roomsPage" class="tabPage" hidden>
+    <h2>Rooms</h2><p id="roomState" role="status">Sign in to see your ongoing rooms.</p>
+    <section id="ongoing" hidden aria-label="Ongoing watch parties">
+      <div id="liveRooms"></div>
+    </section>
+    <button id="findRoom">Create or join a room</button>
+  </section>
+  <section id="accountPage" class="tabPage" hidden>
+    <h2>Account</h2><strong id="fullName"></strong><p id="emailAddress"></p>
+    <button id="authAction">Sign in</button>
   </section>
   <section class="intro" aria-labelledby="headline">
     <div class="featured-kicker">Tonight’s pick <span id="pickTitle">Interstellar</span></div>
@@ -331,6 +345,7 @@ dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
       <button id="next" type="button" aria-label="Next backdrop"><i data-lucide="chevron-right"></i></button>
     </div>
     <div class="film-grid"></div>
+    <button id="mobileSolo">Play solo</button>
   </section>
 </main>
 <p id="roomNotice" role="status" hidden></p>

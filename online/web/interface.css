@@ -127,6 +127,42 @@ input::placeholder{color:#aaa7a5;opacity:1}
 }
 
 /* Account and room sheets */
+/* Navigation and profile */
+.top{background:transparent;text-shadow:0 2px 8px #000}
+#tabs,#profile{display:flex;align-items:center}
+#tabs button,#profile,#mobileSolo{border:0;background:transparent;color:#dbd8d5;text-shadow:0 1px 6px #000;justify-content:center;padding:0 12px;min-height:44px}
+#tabs svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#tabs [aria-current],#tabs button:hover,#profile:hover,#mobileSolo{color:var(--am)}
+#tabs [data-page=home][aria-current] svg{fill:currentColor}
+#profile{min-width:0;padding:0;color:#fff;gap:9px}
+#profileName{max-width:15vw;overflow:hidden;text-overflow:ellipsis}
+#avatar{position:relative;display:grid;place-items:center;width:34px;height:34px;flex:none;overflow:hidden;border-radius:50%;background:var(--am);color:#171411;font:bold 17px system-ui;text-shadow:none}
+#avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.signedIn #account,#mobileSolo,.insideTab .cinema-backdrop,body:has(dialog[open]) #tabs{display:none}
+.tabPage{max-width:520px;margin:6vh auto;overflow-wrap:anywhere}
+.tabPage h2{font:500 38px var(--serif);margin:0 0 24px}
+.tabPage p{color:var(--mu);line-height:1.5}
+.tabPage>button{margin-top:24px;background:var(--am);color:var(--bg);justify-content:center;width:100%}
+#roomsPage #ongoing{padding:0;max-width:none}
+#liveRooms strong{min-width:0}
+@media(max-width:950px){
+  body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  #tabs{position:fixed;bottom:0;left:0;right:0;z-index:15;padding:6px env(safe-area-inset-right) calc(6px + env(safe-area-inset-bottom)) env(safe-area-inset-left);background:#0d0d10fa;border-top:1px solid var(--ln)}
+  #tabs button{flex:1;flex-direction:column;gap:2px;font:600 12px system-ui;height:54px;color:#bbb9b9}
+  #tabs button[aria-current]{color:var(--am)}
+  #tabs svg{width:56px;height:28px;padding:3px;border-radius:18px}
+  #tabs [aria-current] svg{background:#f4cf901a}
+  #profileName{max-width:33vw}
+  .signedIn #solo{display:none}
+  .signedIn #mobileSolo{display:flex;margin:16px auto}
+  #roomNotice:not([hidden]){bottom:calc(78px + env(safe-area-inset-bottom))}
+  .top:has(#profile:not([hidden])){gap:9px}
+  .signedIn .intro{padding-top:clamp(110px,18svh,230px)}
+}
+#panel #screen .guestBar{display:flex;flex:none;flex-wrap:nowrap;justify-content:center;gap:6px;background:#111114;padding:2px 8px;margin:0}
+#panel .guestBar button{flex:none;justify-content:center;border:0;background:transparent;color:var(--am);font-size:14px;min-width:44px;height:42px;padding:0 7px}
+#panel .guestBar button:hover{background:#ffffff13}
+#panel .guestBar input{flex:1;min-width:55px;width:0;accent-color:var(--am);height:38px;padding:0;border:0}
 dialog::backdrop{background:#050508a8;backdrop-filter:blur(7px)}
 dialog:not(.screening){width:min(92vw,480px);max-width:none;border-radius:24px;background:linear-gradient(150deg,#222125,var(--sur) 50%);padding:24px;box-shadow:0 24px 90px #0008}
 dialog:not(.screening) h2{font:400 30px var(--serif);letter-spacing:-.035em}

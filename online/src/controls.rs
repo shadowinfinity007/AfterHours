@@ -111,7 +111,7 @@ impl Party {
             return Err("The movie changed. Choose your file again.");
         }
         let duration = if id == self.host {
-            0.
+            v["duration"].as_f64().unwrap_or(0.).clamp(0., 1e7)
         } else {
             v["duration"]
                 .as_f64()
@@ -178,7 +178,8 @@ impl Party {
     // The host's player is the clock for its own file. For a guest file the
     // server keeps time, so sharing a file never implies playback authority.
     pub(super) fn advance(&mut self) {
-        if self.movie.duration <= 0. {
+        // Host files report their own clock. Duration also drives viewer sliders.
+        if self.movie.source.as_ref() == Some(&self.host) || self.movie.duration <= 0. {
             return;
         }
         if !self.paused {
@@ -199,7 +200,11 @@ impl Party {
     }
 
     pub(super) fn tick(&mut self, v: &Value) {
-        if self.current_movie(v) && self.movie.duration > 0. && !self.paused {
+        if self.movie.source.as_ref() != Some(&self.host)
+            && self.current_movie(v)
+            && self.movie.duration > 0.
+            && !self.paused
+        {
             self.advance();
             self.publish_clock(false);
         }
