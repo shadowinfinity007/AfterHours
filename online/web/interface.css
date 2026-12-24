@@ -127,6 +127,21 @@ input::placeholder{color:#aaa7a5;opacity:1}
 }
 
 /* Account and room sheets */
+#panel #privateLabel{display:flex;gap:10px;align-items:center;cursor:pointer;min-height:42px;color:var(--ink)}
+#panel #hostZone #privateRoom{appearance:none;order:1;flex:none;margin-left:auto;width:44px;height:26px;min-height:26px;padding:3px;border:none;border-radius:20px;background:#47474c;cursor:pointer}
+#panel #hostZone #privateRoom:before{content:"";display:block;width:20px;height:20px;border-radius:50%;background:#fff}
+#panel #hostZone #privateRoom:checked{background:var(--am)}
+#panel #hostZone #privateRoom:checked:before{transform:translateX(18px);background:#211911}
+#panel #passwordSetup,#panel #passwordPrompt{display:grid;gap:8px;margin:0 0 10px}
+#panel #passwordSetup small{color:var(--mu);font-weight:400;line-height:1.5}
+#recentCalls{margin:36px auto 24px;border-top:1px solid var(--ln);padding-top:20px}
+.recentHeading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.recentHeading h3{font:500 24px var(--serif);margin:0}
+#clearCalls{color:var(--am);font-size:13px;background:transparent;border:0;padding:0 4px}
+#recentCalls p{font-size:13px;margin:2px 0 12px}
+#callHistory{list-style:none;padding:0;margin:0}
+#callHistory li{display:grid;gap:6px;padding:14px 0;border-bottom:1px solid var(--ln);color:var(--mu);font-size:13px}
+#callHistory strong{font-size:15px;color:var(--ink)}
 /* Navigation and profile */
 .top{background:transparent;text-shadow:0 2px 8px #000}
 #tabs,#profile{display:flex;align-items:center}

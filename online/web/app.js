@@ -151,20 +151,33 @@ async function checkMovie(f,relay){
  }
 }
 
-function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
+function rooms({file=null,invite=null,rejoin=false,joinCall=false,locked=false}={}){
  if(!accounts.guard({invite,file}))return
  const invited=!!invite && !file
  show(invited?'Join room':'Watch together',
    '<label for="nick">Your name</label><input id="nick" autocomplete="nickname" maxlength="24" placeholder="Name">'+
    '<div id="hostZone" hidden><label for="movie">Choose a movie from your device</label>'+
    '<input type="file" id="movie" accept="video/*">'+
+   '<label id="privateLabel"><input type="checkbox" id="privateRoom">Private room</label>'+
+   '<label id="passwordSetup" hidden>Room password<input id="createPassword" type="password" placeholder="8–64 characters" autocomplete="new-password" maxlength="64"><small>Share this password separately from the invite.</small></label>'+
    '<select aria-label="Movie connection" id="mode"><option value="direct">WebRTC</option></select>'+
    '<button id="create">Create room</button></div>'+
    '<div id="joinZone" class="bar"><input id="code" aria-label="Room invite" placeholder="Paste invite or code"><button id="join">Join</button></div>'+
+   '<label id="passwordPrompt" hidden>Room password<input id="joinPassword" type="password" autocomplete="off" maxlength="64" placeholder="Ask the host for the password"></label>'+
    '<p id="status" role="status"></p><p id="note"></p>')
  try{if(accounts.uid)$('#nick').value=localStorage.getItem('nickname:'+accounts.uid)||''}catch{}
  $('#hostZone').hidden=invited
  $('#code').value=invite||''
+ const lock=$('#privateRoom'),setup=$('#passwordSetup'),prompt=$('#passwordPrompt')
+ const chosen=$('#createPassword'),answer=$('#joinPassword')
+ lock.onchange=()=>{
+   setup.hidden=!lock.checked
+   if(lock.checked)chosen.focus()
+   else chosen.value=''
+ }
+ prompt.hidden=!locked
+ $('#code').oninput=()=>{prompt.hidden=true;answer.value=''}
+ answer.onkeydown=e=>{if(e.key==='Enter')$('#join').click()}
  if(file){const dt=new DataTransfer();dt.items.add(file);$('#movie').files=dt.files;$('#movie').dispatchEvent(new Event('change',{bubbles:true}));}
  const mode=$('#mode')
  if(canRelay)mode.add(new Option('Server stream','relay',true,true))
@@ -177,13 +190,19 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
  const status=$('#status'),e=epoch
  async function enter(owner){
    const relay=owner&&mode.value==='relay'
+   const protect=owner&&lock.checked
+   const password=owner?(protect?chosen.value:''):(prompt.hidden?'':answer.value)
+   if(protect&&Array.from(password.trim()).length<8){
+     status.textContent='Choose a password with at least 8 characters.';chosen.focus();return
+   }
+   if(!owner&&!prompt.hidden&&!password){answer.focus();return}
    if(owner&&!relay&&!window.RTCPeerConnection){status.textContent='Open in a browser with WebRTC support.';return}
    let code=$('#code').value.trim().split('#join=').pop().trim()
    const name=$('#nick').value.trim()||(owner?'Host':'Guest')
    const file=owner?$('#movie').files[0]:null
    if(owner&&!file){status.textContent='Choose your video first.';return}
    if(!owner&&!/^[a-f0-9]{32}$/.test(code)){status.textContent='Paste the full guest invite.';return}
-   const buttons=[$('#join'),$('#create')]
+   const buttons=[$('#join'),$('#create'),lock,chosen,answer,$('#code')]
    const setBusy=x=>buttons.forEach(b=>b.disabled=x)
    setBusy(true)
    status.textContent='Connecting…'
@@ -230,13 +249,20 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
          : 'Server is reachable, but WebSocket upgrade failed. Check the hosting proxy and WebSocket support.'
      }).catch(()=>{if(e===epoch&&disconnectRoom===null)status.textContent='Room server unavailable or outdated. Check /connection-info and hosting logs.'})
    }
-   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime,duration,token}:{kind:'join',code,name,token}))}
+   ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime,duration,token,private:protect,password}:{kind:'join',code,name,token,password}))}
    ws.onmessage=ev=>{
      if(e!==epoch)return
      const data=JSON.parse(ev.data)
-     if(data.kind==='error'){fail(data.text);return}
+     if(data.kind==='error'){
+       fail(data.text)
+       if(!owner&&data.passwordRequired){
+         prompt.hidden=false;answer.focus();answer.select()
+       }
+       return
+     }
      if(data.kind!=='ready')return
      clearTimeout(timeout)
+     ws.onopen=null;chosen.value=answer.value=''
      disconnectRoom=null
      entry.delete('join')
      if(location.hash.startsWith('#join='))history.replaceState(null,'',location.pathname+location.search)
@@ -247,7 +273,8 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
  }
  $('#create').onclick=()=>enter(true)
  $('#join').onclick=()=>enter(false)
- if(rejoin)enter(false)
+ if(locked)answer.focus()
+ else if(rejoin)enter(false)
  $('#code').onkeydown=ev=>{if(ev.key==='Enter')$('#join').click()}
 }
 
@@ -325,7 +352,7 @@ function reconnectViewer(endpoint,room,name,prefs){
      if(accounts.uid!==uid)return finish('Account changed. Open the invite again.')
      socket=new WebSocket(endpoint)
      socket.onclose=retry
-     socket.onopen=()=>socket.send(JSON.stringify({kind:'join',name,code:room.code,token,resume:room.viewer}))
+     socket.onopen=()=>socket.send(JSON.stringify({kind:'join',name,code:room.code,token,resume:room.viewer,ticket:room.ticket}))
      socket.onmessage=event=>{
        if(!valid())return
        const data=JSON.parse(event.data)
@@ -333,7 +360,7 @@ function reconnectViewer(endpoint,room,name,prefs){
        if(data.kind!=='ready')return
        const live=socket
        socket=null;cancel();disconnectRoom=null
-       watch(live,data,null,null,name)
+       watch(live,data,null,null,name,prefs.call)
        $('form input').value=prefs.draft
        const video=$('video')
        video.volume=prefs.volume;video.muted=prefs.muted
@@ -347,14 +374,15 @@ function reconnectViewer(endpoint,room,name,prefs){
  schedule()
 }
 
-function watch(ws,room,file,audio,name){
+function watch(ws,room,file,audio,name,resumingCall=false){
+ const callUser=accounts.uid
  const owner=room.viewer===room.host,relay=room.relay
  let source=room.source,generation=room.generation,duration=room.duration
  const sending=()=>source===room.viewer
  const localClock=()=>owner&&sending()
  const sharedClock=()=>!!source&&source!==room.host
  const seekable=()=>relay||sending()
- show('Movie night',
+ show(room.private?'Private room':'Movie night',
    '<div class="bar" id="inviteBar" hidden><input id="invite" aria-label="Guest invite" readonly><button id="copy">Copy invite</button></div>'+
    (owner?'<video playsinline controls></video>':
      '<div id="screen"><video playsinline muted disablepictureinpicture disableremoteplayback tabindex="-1" aria-label="Movie controlled by the host"></video>'+
@@ -729,7 +757,13 @@ function watch(ws,room,file,audio,name){
      reactionBurst.textContent=m.name+' '+m.emoji
      clearTimeout(reactionTimer);reactionTimer=setTimeout(()=>reactionBurst.textContent='',3000)
    }
-   else if(m.kind.startsWith('call_'))calls.handle(m)
+   else if(m.kind.startsWith('call_')){
+     calls.handle(m)
+     if(m.kind==='call_joined'&&!$('#callControls').hidden){
+       if(!resumingCall)accounts.recordCall(callUser,previousMembers?.get(room.host)||'Host',owner,room.private)
+       resumingCall=false
+     }else if(m.kind==='call_error')resumingCall=false
+   }
    else if(m.kind==='end'){
      presence(previousMembers?.get(room.host)||'Host',false)
      stop()

@@ -317,6 +317,11 @@ dialog.screening{--mint:var(--am);--line:var(--ln);background:var(--bg)}
       <div id="liveRooms"></div>
     </section>
     <button id="findRoom">Create or join a room</button>
+    <section id="recentCalls" hidden>
+      <div class="recentHeading"><h3>Recent calls</h3><button id="clearCalls" type="button">Clear history</button></div>
+      <p>Last 20 calls on this device</p>
+      <ol id="callHistory"></ol>
+    </section>
   </section>
   <section id="accountPage" class="tabPage" hidden>
     <h2>Account</h2><strong id="fullName"></strong><p id="emailAddress"></p>

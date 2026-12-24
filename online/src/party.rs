@@ -32,7 +32,47 @@ struct Member {
 }
 
 const CALL_LIMIT: usize = 4;
+// Private rooms are ephemeral. Keep only a salted verifier, never the password.
+#[derive(Clone)]
+struct Password {
+    salt: String,
+    hash: [u8; 32],
+}
+
+impl Password {
+    async fn check(input: &str, existing: Option<Self>) -> Result<Self, &'static str> {
+        use ring::pbkdf2::{self, PBKDF2_HMAC_SHA256};
+        use std::num::NonZeroU32;
+        static WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let permit = WORK.try_acquire().map_err(|_| "Server busy. Try again shortly.")?;
+        let input = input.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let rounds = NonZeroU32::new(600_000).unwrap();
+            if let Some(saved) = existing {
+                pbkdf2::verify(PBKDF2_HMAC_SHA256, rounds, saved.salt.as_bytes(),
+                    input.as_bytes(), &saved.hash).map_err(|_| "Incorrect room password.")?;
+                Ok(saved)
+            } else {
+                let mut saved = Self { salt: random_id(), hash: [0; 32] };
+                pbkdf2::derive(PBKDF2_HMAC_SHA256, rounds, saved.salt.as_bytes(),
+                    input.as_bytes(), &mut saved.hash);
+                Ok(saved)
+            }
+        }).await.map_err(|_| "Could not verify the room password.")?
+    }
+}
+
+#[derive(Default)]
+struct Privacy {
+    password: Option<Password>,
+    attempts: VecDeque<Instant>,
+    // Keyed by the previous seat. Never publish a ticket to the roster.
+    tickets: HashMap<String, (String, Instant, Option<String>)>,
+}
+
 pub struct Party {
+    privacy: Privacy,
     accounts: HashMap<String, String>,
     host: String,
     people: HashMap<String, Tx>,
@@ -266,7 +306,7 @@ pub fn ongoing(rooms: &Rooms, uid: &str) -> Value {
         if let Some(id) = r.accounts.get(uid) {
             if id != &r.host {
                 out.push(
-                    json!({"code":code,"host":r.members[&r.host].name,"count":r.people.len(),
+                    json!({"code":code,"private":r.privacy.password.is_some(),"host":r.members[&r.host].name,"count":r.people.len(),
                     "call":r.members.iter().any(|(key,m)|key!=id && m.call.is_some())}),
                 );
             }
@@ -297,8 +337,36 @@ async fn register(
     } else {
         None
     };
-    let mut rooms = app.rooms.lock().await;
     let host = hello["kind"] == "create";
+    let input = hello["password"].as_str().unwrap_or("");
+    if input.len() > 256 {
+        return Err("Room password is too long.");
+    }
+    let mut privacy = Privacy::default();
+    let mut verified = None;
+    if host && hello["private"] == true {
+        if !(8..=64).contains(&input.trim().chars().count()) {
+            return Err("Choose a room password with 8–64 characters.");
+        }
+        privacy.password = Some(Password::check(input, None).await?);
+    } else if hello["kind"] == "join" && !input.is_empty() {
+        let code = hello["code"].as_str().ok_or("Missing invite.")?;
+        let saved = {
+            let mut rooms = app.rooms.lock().await;
+            let room = rooms.get_mut(code).ok_or("This room has ended.")?;
+            let saved = room.privacy.password.clone().ok_or("Check your invite.")?;
+            let attempts = &mut room.privacy.attempts;
+            attempts.retain(|t| t.elapsed() < Duration::from_secs(60));
+            if attempts.len() >= 12 {
+                return Err("Too many attempts. Try again in a minute.");
+            }
+            attempts.push_back(Instant::now());
+            saved
+        };
+        // Never hold the shared rooms lock during password work.
+        verified = Some(Password::check(input, Some(saved)).await?.salt);
+    }
+    let mut rooms = app.rooms.lock().await;
     let code = if host {
         if rooms.len() >= 24 {
             return Err("No more rooms available.");
@@ -307,6 +375,7 @@ async fn register(
         rooms.insert(
             key.clone(),
             Party {
+                privacy,
                 accounts: HashMap::new(),
                 host: id.into(),
                 movie: {
@@ -339,15 +408,27 @@ async fn register(
     let room = rooms
         .get_mut(&code)
         .ok_or("This invite is invalid or the host has left.")?;
-    if let Some(uid) = uid {
+    let previous = hello["resume"].as_str().unwrap_or("");
+    let private = room.privacy.password.is_some();
+    if !host && let Some(saved) = &room.privacy.password {
+        let ticket = room.privacy.tickets.get(previous);
+        let resuming = ticket.is_some_and(|(secret, issued, user)| {
+            user == &uid && (room.people.contains_key(previous) || issued.elapsed() < Duration::from_secs(120))
+                && hello["ticket"].as_str() == Some(secret.as_str())
+        });
+        if !resuming && verified.as_ref() != Some(&saved.salt) {
+            return Err("Enter the room password.");
+        }
+    }
+    if let Some(uid) = uid.as_ref() {
         // An automatic retry must never evict a newer login or reclaim a removed seat.
         if let Some(previous) = hello["resume"].as_str()
-            && room.accounts.get(&uid).map(String::as_str) != Some(previous)
+            && room.accounts.get(uid).map(String::as_str) != Some(previous)
         {
             return Err("Your seat was removed or opened elsewhere.");
         }
         // Keep an account's seat across network drops. A fresh socket supersedes a stale one.
-        if let Some(old) = room.accounts.get(&uid).cloned() {
+        if let Some(old) = room.accounts.get(uid).cloned() {
             if old == room.host {
                 return Err("This account is already hosting this room.");
             }
@@ -359,12 +440,26 @@ async fn register(
             return Err("Room membership limit reached.");
         }
         if room.people.len() < LIMIT {
-            room.accounts.insert(uid, id.into());
+            room.accounts.insert(uid.clone(), id.into());
         }
     }
     if room.people.len() >= LIMIT {
         return Err("Room full. Four guests can watch with the host.");
     }
+    let ticket = if private && !host {
+        let tickets = &mut room.privacy.tickets;
+        tickets.retain(|seat, (_, issued, _)| room.people.contains_key(seat)
+            || issued.elapsed() < Duration::from_secs(120));
+        if !previous.is_empty() && tickets.get(previous).is_some_and(|(key, _, _)|
+            hello["ticket"].as_str() == Some(key.as_str())) {
+            tickets.remove(previous);
+        }
+        let key = random_id();
+        tickets.insert(id.into(), (key.clone(), Instant::now(), uid));
+        Some(key)
+    } else {
+        None
+    };
     room.people.insert(id.into(), tx);
     room.members.insert(
         id.into(),
@@ -383,7 +478,7 @@ async fn register(
     room.advance();
     room.send(
         id,
-        json!({"kind":"ready","code":code,"viewer":id,"host":room.host,"history":room.history,
+        json!({"kind":"ready","private":private,"ticket":ticket,"code":code,"viewer":id,"host":room.host,"history":room.history,
                           "ice":servers,"url":url,"relay":room.movie.server_stream,
                           "source":room.movie.source,"generation":room.movie.generation,"duration":room.movie.duration,
                           "rate":room.rate,"time":room.time,"paused":room.paused,"n":room.people.len()}),
@@ -435,12 +530,14 @@ pub async fn session(mut socket: WebSocket, app: Arc<App>) {
         Err(reason) => {
             let _ = socket
                 .send(Message::Text(
-                    json!({"kind":"error","text":reason}).to_string().into(),
+                    json!({"kind":"error","text":reason,"passwordRequired":matches!(reason, "Enter the room password." | "Incorrect room password.")}).to_string().into(),
                 ))
                 .await;
             return;
         }
     };
+    drop(hello);
+    drop(text);
     let mut ping = interval(Duration::from_secs(20));
     let mut last = Instant::now();
     let mut budget = Instant::now();
@@ -511,6 +608,7 @@ mod tests {
     use super::*;
     fn sample() -> Party {
         Party {
+            privacy: Privacy::default(),
             accounts: HashMap::new(),
             host: "host".into(),
             movie: controls::Movie::new("host", false),

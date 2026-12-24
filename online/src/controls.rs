@@ -81,6 +81,7 @@ impl Party {
         }
         self.send(to, json!({"kind":"removed"}));
         self.accounts.retain(|_, seat| seat != to);
+        self.privacy.tickets.remove(to);
         self.detach(to);
         self.count();
     }
@@ -88,6 +89,9 @@ impl Party {
     // Used by normal departures, account reconnection and removal. New sockets
     // receive fresh IDs and never inherit the previous connection's grants.
     pub(super) fn detach(&mut self, id: &str) {
+        if let Some((_, issued, _)) = self.privacy.tickets.get_mut(id) {
+            *issued = Instant::now();
+        }
         self.people.remove(id);
         self.members.remove(id);
         if let Some(r) = &mut self.relay {

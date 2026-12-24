@@ -14,7 +14,7 @@ const accounts=(()=>{
    el('roomsPage').hidden=page!=='rooms'
    el('accountPage').hidden=page!=='account'
    document.body.classList.toggle('insideTab',page!=='home')
-   if(page==='rooms')refresh()
+   if(page==='rooms'){renderCalls();refresh()}
    window.scrollTo(0,0)
  }
  for(const tab of tabs)tab.onclick=()=>navigate(tab.dataset.page)
@@ -121,6 +121,47 @@ const accounts=(()=>{
    if(error||!data.session)throw Error('Please sign in again.')
    return data.session.access_token
  }
+ // Never store the invite, password, participant list or reconnect credential.
+ function recentKey(){return session?'afterhours.calls.v1:'+session.user.id:null}
+ function readCalls(){
+   const key=recentKey()
+   if(!key)return []
+   try{
+     const rows=JSON.parse(localStorage.getItem(key)||'[]')
+     return Array.isArray(rows)?rows.filter(r=>r&&typeof r.host==='string'&&Number.isFinite(r.at)).slice(0,20):[]
+   }catch{return []}
+ }
+ function renderCalls(){
+   const rows=readCalls(),history=el('callHistory')
+   history.replaceChildren()
+   el('recentCalls').hidden=!session
+   if(!rows.length){
+     const empty=document.createElement('li')
+     empty.textContent='No recent calls yet.'
+     history.append(empty)
+   }
+   el('clearCalls').hidden=!rows.length
+   for(const row of rows){
+     const item=document.createElement('li'),label=document.createElement('strong'),date=document.createElement('time')
+     label.textContent=(row.mine?'You hosted':'Hosted by '+row.host)+(row.private?' · Private':'')
+     date.textContent=new Date(row.at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
+     item.append(label,date);history.append(item)
+   }
+ }
+ function recordCall(uid,host,mine,locked){
+   if(!uid||uid!==session?.user.id)return
+   const rows=readCalls()
+   rows.unshift({host,mine,private:locked,at:Date.now()})
+   try{localStorage.setItem(recentKey(),JSON.stringify(rows.slice(0,20)))}catch{return}
+   renderCalls()
+ }
+ el('clearCalls').onclick=()=>{
+   const key=recentKey()
+   if(!key||!confirm('Clear your recent calls on this device?'))return
+   try{localStorage.removeItem(key)}catch{return}
+   renderCalls()
+ }
+ window.addEventListener('storage',e=>{if(e.key===recentKey())renderCalls()})
  async function refresh(){
    if(!session||modal.open||document.hidden)return
    const v=++version
@@ -131,9 +172,9 @@ const accounts=(()=>{
      if(v!==version)return
      const cards=rows.map(r=>{
        const card=document.createElement('article'),title=document.createElement('strong'),btn=document.createElement('button')
-       title.textContent=r.host+' is hosting'
+       title.textContent=r.host+' is hosting'+(r.private?' · Private':'')
        btn.textContent=r.call?'Rejoin call':'Rejoin'
-       btn.onclick=()=>rooms({invite:r.code,rejoin:true,joinCall:r.call})
+       btn.onclick=()=>rooms({invite:r.code,rejoin:true,joinCall:r.call,locked:r.private})
        card.append(title,btn)
        return card
      })
@@ -160,6 +201,7 @@ const accounts=(()=>{
    }
    session=s
    identity(s?.user)
+   renderCalls()
    if(s&&modal.open)el('credentials')?.dispatchEvent(new Event('authenticated'))
    account.textContent=s?'Sign out':'Sign in'
    account.title=s?.user.email||''
@@ -219,7 +261,7 @@ const accounts=(()=>{
      homeNotice.textContent='Sign-in unavailable. Reload to retry.';homeNotice.hidden=false
    }
  })()
- return {ready,token,guard(request){if(!configured||session)return true;if(client)login(request);return false},
+ return {ready,token,recordCall,guard(request){if(!configured||session)return true;if(client)login(request);return false},
    resume(callback){
      if(callback?.message)return login(callback.request,callback.message)
      if(callback?.request)return rooms(callback.request)
