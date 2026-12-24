@@ -336,12 +336,19 @@ async fn register(
         .get_mut(&code)
         .ok_or("This invite is invalid or the host has left.")?;
     if let Some(uid) = uid {
+        // An automatic retry must never evict a newer login or reclaim a removed seat.
+        if let Some(previous) = hello["resume"].as_str()
+            && room.accounts.get(&uid).map(String::as_str) != Some(previous)
+        {
+            return Err("Your seat was removed or opened elsewhere.");
+        }
         // Keep an account's seat across network drops. A fresh socket supersedes a stale one.
         if let Some(old) = room.accounts.get(&uid).cloned() {
             if old == room.host {
                 return Err("This account is already hosting this room.");
             }
             if room.people.contains_key(&old) {
+                room.send(&old, json!({"kind":"superseded"}));
                 room.detach(&old);
             }
         } else if room.accounts.len() >= 512 {

@@ -323,3 +323,7 @@ dialog.screening{--bg:#0c0c0e;--line:#ffffff1c;--mint:var(--am);
   #panel:not(.cinema):has(#callTiles:not([hidden]) video:not([hidden])) #hostPlayer:not(.hostWide):not(:fullscreen) video{max-height:clamp(80px,calc(100dvh - 500px),25dvh)}
   #panel .callTile video{height:clamp(44px,calc(100dvh - 535px),10dvh)}
 }
+
+#panel #resumeMovie{position:absolute;left:50%;top:calc(50% - 24px);transform:translate(-50%,-50%);width:48px;height:48px;justify-content:center;padding:0;border:1px solid #f4cf9077;border-radius:50%;color:var(--am);background:#0b0b0cdd}
+#panel #hostPlayer #resumeMovie{top:calc(50% - 38px)}
+#panel #resumeMovie svg{width:22px;height:22px}

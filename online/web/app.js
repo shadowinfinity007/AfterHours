@@ -241,7 +241,7 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
      entry.delete('join')
      if(location.hash.startsWith('#join='))history.replaceState(null,'',location.pathname+location.search)
      try{if(accounts.uid)localStorage.setItem('nickname:'+accounts.uid,name)}catch{}
-     watch(ws,data,file,audio)
+     watch(ws,data,file,audio,name)
      if(rejoin&&joinCall)$('#callJoin').click()
    }
  }
@@ -274,7 +274,80 @@ function capture(v,audio){
  return {stream,stop:()=>{clearInterval(drawTimer);v.removeEventListener('seeked',draw);src.disconnect(sink);stream.getTracks().forEach(t=>t.stop())}}
 }
 
-function watch(ws,room,file,audio){
+// Keep the room open during short outages. Only one handshake can own the UI.
+function reconnectViewer(endpoint,room,name,prefs){
+ const uid=accounts.uid
+ let timer,socket,attempt=0,serial=0
+ const current=()=>disconnectRoom===cancel&&modal.open
+ function release(){
+   clearTimeout(timer)
+   if(socket){
+     socket.onopen=socket.onmessage=socket.onclose=null
+     socket.close();socket=null
+   }
+ }
+ function cancel(){
+   removeEventListener('online',online)
+   release()
+ }
+ function finish(text){
+   if(!current())return
+   cancel();disconnectRoom=null
+   homeNotice.textContent=text;homeNotice.hidden=false
+   modal.close()
+ }
+ function schedule(){
+   release()
+   if(!current())return
+   if(attempt>=7)return finish('Could not reconnect. Rejoin the room when your connection returns.')
+   timer=setTimeout(connect,Math.min(8000,500*2**attempt))
+ }
+ function online(){
+   if(current()&&!socket){clearTimeout(timer);timer=setTimeout(connect,0)}
+ }
+ async function connect(){
+   if(!current())return
+   if(!navigator.onLine)return // The online event wakes us up.
+   removeEventListener('online',online)
+   attempt++
+   const id=++serial
+   const valid=()=>current()&&id===serial
+   function retry(){
+     if(!valid())return
+     serial++
+     addEventListener('online',online)
+     schedule()
+   }
+   timer=setTimeout(retry,10000)
+   try{
+     const token=await accounts.token()
+     if(!valid())return
+     if(accounts.uid!==uid)return finish('Account changed. Open the invite again.')
+     socket=new WebSocket(endpoint)
+     socket.onclose=retry
+     socket.onopen=()=>socket.send(JSON.stringify({kind:'join',name,code:room.code,token,resume:room.viewer}))
+     socket.onmessage=event=>{
+       if(!valid())return
+       const data=JSON.parse(event.data)
+       if(data.kind==='error')return finish(data.text)
+       if(data.kind!=='ready')return
+       const live=socket
+       socket=null;cancel();disconnectRoom=null
+       watch(live,data,null,null,name)
+       $('form input').value=prefs.draft
+       const video=$('video')
+       video.volume=prefs.volume;video.muted=prefs.muted
+       if(prefs.cinema)$('#cinemaToggle').click()
+       if(prefs.call)$('#callJoin').click()
+     }
+   }catch{retry()}
+ }
+ disconnectRoom=cancel
+ addEventListener('online',online)
+ schedule()
+}
+
+function watch(ws,room,file,audio,name){
  const owner=room.viewer===room.host,relay=room.relay
  let source=room.source,generation=room.generation,duration=room.duration
  const sending=()=>source===room.viewer
@@ -304,6 +377,9 @@ function watch(ws,room,file,audio){
    '<form><input required maxlength="300" aria-label="Chat message" placeholder="Message the room" autocomplete="off"><button>Send</button></form>'+
    '<p id="note"></p>')
  const v=$('video'),status=$('#status'),retry=$('#retry'),log=$('#log'),playback=$('#playback')
+ // Let the browser request movie ranges while the host is paused.
+ if(relay)v.preload='auto'
+ let syncRate=1
  let nextMovie=null, subtitleUrl=null
  const peers=new Map(),waiting=new Set()
  let shared=null,active=true,chain=Promise.resolve(),paused=room.paused
@@ -464,7 +540,7 @@ function watch(ws,room,file,audio){
    if(!active)return
    viewport?.removeEventListener('resize',resizeRoom)
    modal.style.removeProperty('--usable');modal.classList.remove('typing')
-   resetRecovery();hints.disconnect();status.hidden=false;active=false;mediaState.remove();clearInterval(beat);clearTimeout(reactionTimer);gifs.stop();tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
+   resetRecovery();hints.disconnect();status.hidden=false;active=false;resume.remove();mediaState.remove();clearInterval(beat);clearTimeout(reactionTimer);gifs.stop();tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
    for(const id of peers.keys())drop(id)
    ws.onclose=ws.onmessage=null
    ws.close()
@@ -591,7 +667,7 @@ function watch(ws,room,file,audio){
      $('#hostMedia').open=!source
      $('#mediaNote').textContent=sharedClock()?'A guest is streaming. Choose a movie here to take over.':'External subtitles are local to this device.'
    }
-   v.playbackRate=1
+   syncRate=1;v.playbackRate=1
    if(file)v.src=url=URL.createObjectURL(file)
    else if(relay&&m.url)v.src=m.url
    v.load()
@@ -640,6 +716,7 @@ function watch(ws,room,file,audio){
      tools.announce('Wait 30 seconds between control requests.')
    }
    else if(m.kind==='control'&&localClock())playbackAction(m.action,m.value)
+   else if(m.kind==='superseded')ended('This room was opened on another device.')
    else if(m.kind==='removed'){
      stop();modal.close()
      homeNotice.textContent='You were removed from the room.'
@@ -664,18 +741,20 @@ function watch(ws,room,file,audio){
    }
    else if(m.kind==='paused'){if(!localClock()&&source){const changed=paused!==m.value
      paused=m.value;position=m.time;rate=m.rate||1;receivedAt=performance.now()
-     if(paused&&needsGesture){needsGesture=false;status.textContent='The host controls playback.'}
+     if(paused)needsGesture=false
      clock();follow(changed||m.seek);if(!owner&&!relay)$('#elapsed').textContent=stamp(m.time)}}
    else schedule(m)
  }
  ws.onclose=()=>{
-   if(owner||!accounts.enabled)return ended('Disconnected. Close this window and reopen the invite or create a fresh room.')
+   if(owner)return ended('Disconnected. Close this window and create a fresh room.')
+   const prefs={draft:$('form input').value,volume:v.volume,muted:v.muted,
+     cinema:panel.classList.contains('cinema'),call:!$('#callControls').hidden}
    stop()
-   if(leaveDialog.open)leaveDialog.close()
-   homeNotice.dataset.network='1'
-   homeNotice.textContent='Connection lost. Checking for your room…'
-   homeNotice.hidden=false
-   modal.close()
+   viewers.open=false
+   status.textContent='Reconnecting to the room…'
+   playback.textContent='Reconnecting…'
+   panel.querySelectorAll('button,input,select').forEach(el=>el.disabled=true)
+   reconnectViewer(ws.url,room,name,prefs)
  }
  $('form').onsubmit=ev=>{
    ev.preventDefault()
@@ -696,22 +775,36 @@ function watch(ws,room,file,audio){
  const mediaState=document.createElement('span')
  mediaState.id='mediaState'
  mediaState.setAttribute('role','status')
- primary.append(mediaState)
+ const resume=document.createElement('button')
+ resume.id='resumeMovie'
+ resume.type='button'
+ resume.hidden=true
+ resume.setAttribute('aria-label','Resume playback')
+ resume.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3 L21 12 L6 21 Z"/></svg>'
+ resume.onclick=()=>{
+   if(!active||!needsGesture||paused)return
+   needsGesture=false
+   showMediaState()
+   follow(true)
+ }
+ primary.append(mediaState,resume)
  function showMediaState(){
    if(!active)return
    const waiting=!!source&&v.readyState<2
+   const blocked=needsGesture&&v.paused&&!paused&&source&&!v.error&&retry.hidden
+   resume.hidden=!blocked
    let text=''
    if(!source)text='Waiting for a movie'
    else if(v.error||!retry.hidden)text=retry.hidden&&retryTimer?'Reconnecting…':'Movie unavailable'
-   else if(needsGesture)text='Tap the movie to resume'
-   else if(waiting){
+   else if(waiting&&!blocked){
      if(!seekable()&&paused)text=owner?'Press Play to start the movie':'Waiting for the host to press Play'
      else text=retryTimer?'Reconnecting…':'Loading movie…'
    }
    if(mediaState.textContent!==text)mediaState.textContent=text
-   playback.textContent=!source?'No movie':v.error||!retry.hidden?'Unavailable':paused?'Paused':
+   playback.textContent=!source?'No movie':v.error||!retry.hidden?'Unavailable':paused||blocked?'Paused':
      waiting?'Loading':owner?'Playing':'Live'
  }
+ v.addEventListener('playing',()=>{if(!v.paused)needsGesture=false})
  for(const event of ['emptied','loadeddata','waiting','playing','canplay','error'])
    v.addEventListener(event,showMediaState)
  // The host also receives a relay stream when a guest shares a movie.
@@ -781,7 +874,6 @@ function watch(ws,room,file,audio){
    if(paused&&!v.paused)v.pause()
    if(seekable()){
      if(v.readyState<1)return
-     if(v.playbackRate!==rate)v.playbackRate=rate
      const t=target()
      // A second seek while the decoder is still seeking can leave the
      // element stuck at HAVE_METADATA. Correct to the latest room time once.
@@ -790,7 +882,12 @@ function watch(ws,room,file,audio){
      }else{
        const immediate=force===true||paused||seekAfterBuffer
        seekAfterBuffer=false
-       if((immediate||v.readyState>=3)&&Math.abs(v.currentTime-t)>(immediate?0.04:0.85))v.currentTime=t
+       // Correct small offsets locally without flushing the decoder or moving the room clock.
+       const drift=t-v.currentTime,gap=Math.abs(drift)
+       const adjust=relay&&!sending()&&!immediate&&v.readyState>=3&&gap>0.15&&gap<=1
+       syncRate=adjust?rate*(1+Math.sign(drift)*0.04):rate
+       if(v.playbackRate!==syncRate)v.playbackRate=syncRate
+       if((immediate||v.readyState>=3)&&gap>(immediate?0.04:1))v.currentTime=t
      }
    }else if(!v.srcObject?.getVideoTracks().length)return
    if(paused||!v.paused||playingRequest||needsGesture||v.error||v.ended)return
@@ -802,8 +899,7 @@ function watch(ws,room,file,audio){
        if(!active||paused||epoch!==sourceEpoch||v.error||err.name==='AbortError')return
        if(err.name==='NotAllowedError'){
          if(!v.muted){v.muted=true;return start()}
-         needsGesture=true;showMediaState()
-         status.textContent='Tap the movie to resume.'
+         needsGesture=v.paused;showMediaState()
        }else problem('Could not play this movie. Check your browser’s video support.')
      }
    }
@@ -882,7 +978,7 @@ function watch(ws,room,file,audio){
    // Browser or headset actions should not leave a viewer on a different frame.
    v.onplay=()=>{if(active&&paused)follow(true)}
    v.onpause=()=>{if(active&&!paused&&!v.ended&&!v.error)follow(true)}
-   v.onratechange=()=>{if(active&&v.playbackRate!==(seekable()?rate:1))v.playbackRate=seekable()?rate:1}
+   v.onratechange=()=>{if(active&&v.playbackRate!==(seekable()?syncRate:1))v.playbackRate=seekable()?syncRate:1}
    v.onplaying=()=>{hint();startCapture()}
    v.onerror=()=>{
      if(active&&sending()){
