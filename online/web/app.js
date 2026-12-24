@@ -113,6 +113,44 @@ function play(){
  }
 }
 
+// A readable container header does not guarantee a playable video track.
+// Keep the old source (including its relay URL and WebRTC peers) until the
+// sender can decode a frame. No movie bytes leave the device during this check.
+async function checkMovie(f,relay){
+ const mime=/\.webm$/i.test(f.name)?'video/webm':/\.(mp4|m4v)$/i.test(f.name)?'video/mp4':f.type
+ if(!f.size||(relay&&(!['video/mp4','video/webm'].includes(mime)||f.size>100*1024**3)))
+   throw Error('Choose an MP4 or WebM up to 100 GiB.')
+ const probe=document.createElement('video'),temp=URL.createObjectURL(f)
+ probe.preload='auto';probe.muted=true;probe.playsInline=true
+ let timer,frame
+ try{
+   const duration=await new Promise((resolve,reject)=>{
+     const fail=()=>reject(Error('This browser cannot read the movie. Try an H.264 MP4 or WebM.'))
+     const ready=()=>{
+       if(probe.error||!probe.videoWidth||!Number.isFinite(probe.duration)||probe.duration<=0)return fail()
+       resolve(probe.duration)
+     }
+     timer=setTimeout(fail,12000)
+     probe.onerror=fail
+     probe.onloadedmetadata=()=>{if(!probe.videoWidth)fail()}
+     // Some browsers do not present frames on an off-screen element.
+     // A decoded frame reported by the playback counters also suffices.
+     if(probe.requestVideoFrameCallback)frame=probe.requestVideoFrameCallback(ready)
+     probe.onloadeddata=()=>{
+       const stats=probe.getVideoPlaybackQuality?.()
+       if(frame==null||(stats&&stats.totalVideoFrames>stats.droppedVideoFrames))ready()
+     }
+     probe.src=temp
+   })
+   return {mime,duration}
+ }finally{
+   clearTimeout(timer)
+   if(frame!=null)probe.cancelVideoFrameCallback?.(frame)
+   probe.onerror=probe.onloadedmetadata=probe.onloadeddata=null
+   probe.removeAttribute('src');probe.load();URL.revokeObjectURL(temp)
+ }
+}
+
 function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
  if(!accounts.guard({invite,file}))return
  const invited=!!invite && !file
@@ -155,8 +193,18 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
      try{audio=new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{})}
      catch{setBusy(false);status.textContent='Try hosting in Chrome on a computer.';return}
    }
-   let token
-   try{token=await accounts.token()}catch(err){audio?.close();status.textContent=err.message;setBusy(false);return}
+   let token,mime
+   try{
+     if(owner){
+       status.textContent='Checking movie…'
+       mime=(await checkMovie(file,relay)).mime
+       if(e!==epoch||file!==$('#movie')?.files[0]||mode.value!==(relay?'relay':'direct')){
+         audio?.close();setBusy(false);status.textContent='Selection changed. Press Create room to continue.';return
+       }
+       status.textContent='Connecting…'
+     }
+     token=await accounts.token()
+   }catch(err){audio?.close();status.textContent=err.message;setBusy(false);return}
    if(e!==epoch){audio?.close();return}
    let ws
    try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')}
@@ -182,7 +230,6 @@ function rooms({file=null,invite=null,rejoin=false,joinCall=false}={}){
          : 'Server is reachable, but WebSocket upgrade failed. Check the hosting proxy and WebSocket support.'
      }).catch(()=>{if(e===epoch&&disconnectRoom===null)status.textContent='Room server unavailable or outdated. Check /connection-info and hosting logs.'})
    }
-   const mime=/\.webm$/i.test(file?.name)?'video/webm':/\.(mp4|m4v)$/i.test(file?.name)?'video/mp4':file?.type
    ws.onopen=()=>{opened=true;ws.send(JSON.stringify(owner?{kind:'create',name,relay,size:file.size,mime,token}:{kind:'join',code,name,token}))}
    ws.onmessage=ev=>{
      if(e!==epoch)return
@@ -385,7 +432,7 @@ function watch(ws,room,file,audio){
      if(!localClock())primary.refresh()
    }
    tools.sync()
-   playback.textContent=!source?'No movie':paused?'Paused':(owner?'Playing':'Live')
+   showMediaState()
  }
  const gifs=chatGifs($('form'),send,log)
  function line(m){
@@ -417,7 +464,7 @@ function watch(ws,room,file,audio){
    if(!active)return
    viewport?.removeEventListener('resize',resizeRoom)
    modal.style.removeProperty('--usable');modal.classList.remove('typing')
-   resetRecovery();hints.disconnect();status.hidden=false;active=false;clearInterval(beat);clearTimeout(reactionTimer);gifs.stop();tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
+   resetRecovery();hints.disconnect();status.hidden=false;active=false;mediaState.remove();clearInterval(beat);clearTimeout(reactionTimer);gifs.stop();tools.stop();calls.stop();panel.classList.remove('cinema');releaseViewer()
    for(const id of peers.keys())drop(id)
    ws.onclose=ws.onmessage=null
    ws.close()
@@ -443,6 +490,7 @@ function watch(ws,room,file,audio){
    if(!active)return
    status.textContent=text
    if(!sending()&&source)retry.hidden=false
+   showMediaState()
  }
  function peer(id,session){
    drop(id)
@@ -456,7 +504,7 @@ function watch(ws,room,file,audio){
    pc.onconnectionstatechange=()=>{
      if(!current())return
      if(pc.connectionState==='connected'){
-       clearTimeout(s.timeout);retry.hidden=true
+       clearTimeout(s.timeout);retry.hidden=true;showMediaState()
        status.textContent=owner?'You control the movie. Keep this tab open.':'The host controls playback.'
      }
      if(pc.connectionState==='failed'||pc.connectionState==='disconnected')
@@ -535,14 +583,14 @@ function watch(ws,room,file,audio){
    waiting.clear();shared?.stop();shared=null;chain=Promise.resolve()
    v.pause();v.srcObject=null;v.removeAttribute('src')
    if(url){URL.revokeObjectURL(url);url=null}
+   file=sending()?nextMovie:null;nextMovie=null
    if(owner){
      clearTracks()
      $('#replaceMovie').disabled=false
-     $('#hostMedia .fileInfo').textContent=file?file.name:'Choose a movie to take over'
+     showCurrentFile()
      $('#hostMedia').open=!source
      $('#mediaNote').textContent=sharedClock()?'A guest is streaming. Choose a movie here to take over.':'External subtitles are local to this device.'
    }
-   file=sending()?nextMovie:null;nextMovie=null
    v.playbackRate=1
    if(file)v.src=url=URL.createObjectURL(file)
    else if(relay&&m.url)v.src=m.url
@@ -560,30 +608,12 @@ function watch(ws,room,file,audio){
    if(nextMovie)throw Error('A movie change is already pending.')
    if(!relay&&!owner&&!HTMLVideoElement.prototype.captureStream&&!HTMLVideoElement.prototype.mozCaptureStream)
      throw Error('Use a browser with video capture or a server stream room.')
-   const mime=/\.webm$/i.test(f.name)?'video/webm':/\.(mp4|m4v)$/i.test(f.name)?'video/mp4':f.type
-   if(!f.size||(relay&&(!['video/mp4','video/webm'].includes(mime)||f.size>100*1024**3)))
-     throw Error('Choose an MP4 or WebM up to 100 GiB.')
    const version=generation
-   // Check the local video before interrupting anyone else's movie.
-   const probe=document.createElement('video'),temp=URL.createObjectURL(f)
-   probe.preload='metadata';probe.muted=true;probe.playsInline=true
-   let timer
-   try{
-     const length=await new Promise((resolve,reject)=>{
-       const fail=()=>reject(Error('This browser cannot read the movie. Try an H.264 MP4 or WebM.'))
-       timer=setTimeout(fail,15000)
-       probe.onerror=fail
-       probe.onloadedmetadata=()=>probe.videoWidth&&Number.isFinite(probe.duration)&&probe.duration>0?resolve(probe.duration):fail()
-       probe.src=temp
-     })
-     if(!active||!valid()||version!==generation||nextMovie)throw Error('Choose the file again.')
-     nextMovie=f
-     if(!send({kind:'replace_movie',generation,size:f.size,mime,duration:length})){
-       nextMovie=null;throw Error('Could not reach the room.')
-     }
-   }finally{
-     clearTimeout(timer);probe.onerror=probe.onloadedmetadata=null
-     probe.removeAttribute('src');probe.load();URL.revokeObjectURL(temp)
+   const checked=await checkMovie(f,relay)
+   if(!active||!valid()||version!==generation||nextMovie)throw Error('Choose the file again.')
+   nextMovie=f
+   if(!send({kind:'replace_movie',generation,size:f.size,...checked})){
+     nextMovie=null;throw Error('Could not reach the room.')
    }
  }
  ws.onmessage=ev=>{
@@ -599,7 +629,7 @@ function watch(ws,room,file,audio){
    }
    else if(m.kind==='movie_error'){
      nextMovie=null
-     if(owner)$('#replaceMovie').disabled=false
+     if(owner){$('#replaceMovie').disabled=false;showCurrentFile()}
      tools.announce(m.text)
    }
    else if(m.kind==='movie_changed')changeMovie(m)
@@ -661,27 +691,69 @@ function watch(ws,room,file,audio){
  }
  // Presentation controls remain local, including for the person sharing.
  let releaseViewer=()=>{}
- // Retry only the guest media request. Keep the room socket, call and host clock.
- let attempts=0,retryTimer,stallTimer,stableTimer,sourceEpoch=0
+ // A direct receiver has no preview until playback starts. Show this in
+ // the player, including in fullscreen, without covering playback controls.
+ const mediaState=document.createElement('span')
+ mediaState.id='mediaState'
+ mediaState.setAttribute('role','status')
+ primary.append(mediaState)
+ function showMediaState(){
+   if(!active)return
+   const waiting=!!source&&v.readyState<2
+   let text=''
+   if(!source)text='Waiting for a movie'
+   else if(v.error||!retry.hidden)text=retry.hidden&&retryTimer?'Reconnecting…':'Movie unavailable'
+   else if(needsGesture)text='Tap the movie to resume'
+   else if(waiting){
+     if(!seekable()&&paused)text=owner?'Press Play to start the movie':'Waiting for the host to press Play'
+     else text=retryTimer?'Reconnecting…':'Loading movie…'
+   }
+   if(mediaState.textContent!==text)mediaState.textContent=text
+   playback.textContent=!source?'No movie':v.error||!retry.hidden?'Unavailable':paused?'Paused':
+     waiting?'Loading':owner?'Playing':'Live'
+ }
+ for(const event of ['emptied','loadeddata','waiting','playing','canplay','error'])
+   v.addEventListener(event,showMediaState)
+ // The host also receives a relay stream when a guest shares a movie.
+ let attempts=0,retryTimer,stallTimer,stableTimer,sourceEpoch=0,seekAfterBuffer=false
  function resetRecovery(){
-   clearTimeout(retryTimer);clearTimeout(stallTimer);clearTimeout(stableTimer)
-   attempts=0;retry.hidden=true;sourceEpoch++;playingRequest=false
+   clearTimeout(retryTimer);retryTimer=null;cancelStall();clearTimeout(stableTimer)
+   attempts=0;retry.hidden=true;seekAfterBuffer=false;sourceEpoch++;playingRequest=false
  }
  function reloadMovie(){
+   retryTimer=null
+   if(!active||!relay||!source||sending())return
    sourceEpoch++;playingRequest=false;needsGesture=false
    v.load()
    watchStall()
  }
+ function cancelStall(){
+   clearTimeout(stallTimer);stallTimer=null
+ }
+ function stalled(){
+   return active&&relay&&source&&!sending()&&(!paused||v.seeking)&&!v.error&&!needsGesture&&
+     !v.ended&&retry.hidden&&!retryTimer&&v.readyState<3
+ }
  function watchStall(){
-   clearTimeout(stallTimer)
-   if(!active||!source||sending()||paused||v.error||needsGesture||v.ended||v.readyState>=3)return
+   if(!stalled()){cancelStall();return}
+   // Clock updates may arrive every 750 ms. Never push the deadline forward.
+   if(stallTimer!=null)return
    stallTimer=setTimeout(()=>{
-     if(active&&!paused&&!needsGesture&&!v.ended&&v.readyState<3)recoverMovie()
+     stallTimer=null
+     if(stalled())recoverMovie()
    },12000)
  }
+ if(relay){
+   for(const event of ['waiting','stalled','loadstart','seeking'])v.addEventListener(event,watchStall)
+   v.addEventListener('canplay',cancelStall)
+   v.addEventListener('playing',()=>{
+     cancelStall();clearTimeout(stableTimer)
+     if(active&&!sending())stableTimer=setTimeout(()=>{if(!v.error&&v.readyState>=3)attempts=0},4000)
+   })
+ }
  function recoverMovie(){
-   if(!active||!source||!retry.hidden)return
-   clearTimeout(stallTimer);clearTimeout(stableTimer);clearTimeout(retryTimer)
+   if(!active||!relay||!source||sending()||!retry.hidden||retryTimer)return
+   cancelStall();clearTimeout(stableTimer)
    if(v.error?.code===3){
      problem('Could not decode this movie. Ask the host to try an H.264/AAC MP4.')
      return
@@ -692,6 +764,7 @@ function watch(ws,room,file,audio){
    }
    status.textContent='Reconnecting the movie…'
    retryTimer=setTimeout(reloadMovie,[500,1500,3500][attempts++])
+   showMediaState()
  }
  const stamp=seconds=>{
    const s=Math.floor(Math.max(0,seconds||0)), parts=[Math.floor(s/60)%60,s%60]
@@ -702,15 +775,23 @@ function watch(ws,room,file,audio){
    sharedClock()?remoteClock().currentTime:position+(paused?0:rate*Math.min(1.5,(performance.now()-receivedAt)/1000)))
  function follow(force=false){
    if(!active||localClock()||!source||v.error)return
+   // A load may already have stalled while the movie was paused. No new
+   // waiting event is guaranteed when the room starts playing.
+   if(relay)watchStall()
    if(paused&&!v.paused)v.pause()
    if(seekable()){
      if(v.readyState<1)return
      if(v.playbackRate!==rate)v.playbackRate=rate
      const t=target()
-     // Let a pending buffer fill before chasing the next clock tick.
-     const immediate=force===true||paused
-     if((immediate||v.readyState>=3)&&(!v.seeking||force===true)&&
-        Math.abs(v.currentTime-t)>(immediate?0.04:0.85))v.currentTime=t
+     // A second seek while the decoder is still seeking can leave the
+     // element stuck at HAVE_METADATA. Correct to the latest room time once.
+     if(v.seeking){
+       if(force===true)seekAfterBuffer=true
+     }else{
+       const immediate=force===true||paused||seekAfterBuffer
+       seekAfterBuffer=false
+       if((immediate||v.readyState>=3)&&Math.abs(v.currentTime-t)>(immediate?0.04:0.85))v.currentTime=t
+     }
    }else if(!v.srcObject?.getVideoTracks().length)return
    if(paused||!v.paused||playingRequest||needsGesture||v.error||v.ended)return
    playingRequest=true
@@ -721,13 +802,16 @@ function watch(ws,room,file,audio){
        if(!active||paused||epoch!==sourceEpoch||v.error||err.name==='AbortError')return
        if(err.name==='NotAllowedError'){
          if(!v.muted){v.muted=true;return start()}
-         needsGesture=true
+         needsGesture=true;showMediaState()
          status.textContent='Tap the movie to resume.'
        }else problem('Could not play this movie. Check your browser’s video support.')
      }
    }
    start().finally(()=>{if(epoch===sourceEpoch)playingRequest=false})
  }
+ v.addEventListener('seeked',()=>{
+   if(active&&!localClock()&&seekable())follow()
+ })
  count(room.n);room.history.forEach(line)
  if(!owner){
    const frame=$('#screen'),audioButton=$('#sound'),volume=$('#volume'),full=$('#expand')
@@ -740,7 +824,7 @@ function watch(ws,room,file,audio){
      volume.value=quiet?'0':String(v.volume)
    }
    function activate(){
-     needsGesture=false
+     needsGesture=false;showMediaState()
      hint()
      follow()
    }
@@ -809,14 +893,7 @@ function watch(ws,room,file,audio){
    v.onloadedmetadata=()=>{displayTime();follow(true)}
    v.oncanplay=()=>follow()
    if(relay){
-     v.onseeked=()=>{if(active)follow()}
-     v.onwaiting=v.onstalled=v.onloadstart=watchStall
-     v.onplaying=()=>{
-       clearTimeout(stallTimer);clearTimeout(stableTimer)
-       hint()
-       stableTimer=setTimeout(()=>{if(!v.error&&v.readyState>=3)attempts=0},4000)
-     }
-     v.oncanplay=()=>{clearTimeout(stallTimer);hint();follow()}
+     v.oncanplay=()=>{hint();follow()}
      if(room.url)v.src=room.url
    }
    if(!source)status.textContent='Waiting for a movie.'
@@ -836,20 +913,27 @@ function watch(ws,room,file,audio){
    if(localClock()){
      if(relay)status.textContent='You control playback. Keep this tab open.'
      startCapture()
-   }
+   }else if(relay)status.textContent='You control playback. Keep this tab open.'
    clock()
  }
  function clearTracks(){
-
+   const input=$('#subtitleFile')
+   input.value=''
+   input.dispatchEvent(new Event('change'))
    v.querySelectorAll('track').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);subtitleUrl=null;
    $('#subtitleTrack').replaceChildren(new Option('Off','off'));$('#audioTrack').replaceChildren(new Option('Default','0'));
  }
+ function showCurrentFile(){
+   $('#replaceMovie ~ .fileInfo').textContent=file?file.name:'Choose a movie to take over'
+ }
+ showCurrentFile()
  $('#replaceMovie').onchange=async e=>{
    const input=e.target,f=input.files[0];input.value=''
    if(!f||nextMovie)return
    input.disabled=true
+   $('#replaceMovie ~ .fileInfo').textContent='Checking movie…'
    try{await offerMovie(f)}
-   catch(err){input.disabled=false;if(active)tools.announce(err.message)}
+   catch(err){if(active){input.disabled=false;showCurrentFile();tools.announce(err.message)}}
  }
  function refreshTracks(){
    const a=$('#audioTrack'),t=$('#subtitleTrack');a.replaceChildren();t.replaceChildren(new Option('Off','off'));
@@ -861,7 +945,12 @@ function watch(ws,room,file,audio){
  $('#audioTrack').onchange=e=>Array.from(v.audioTracks||[]).forEach((t,i)=>t.enabled=String(i)===e.target.value);
  $('#subtitleTrack').onchange=e=>Array.from(v.textTracks||[]).forEach((t,i)=>t.mode=String(i)===e.target.value?'showing':'disabled');
  $('#subtitleFile').onchange=async e=>{
-   const f=e.target.files[0];if(!f||f.size>2*1024*1024)return;let text=await f.text();if(!active)return;
+   const f=e.target.files[0],version=generation
+   if(!f)return
+   if(f.size>2*1024*1024){tools.announce('Choose subtitles under 2 MB.');return}
+   let text
+   try{text=await f.text()}catch{if(active)tools.announce('Could not read these subtitles.');return}
+   if(!active||version!==generation||e.target.files[0]!==f)return
    if(/\.srt$/i.test(f.name))text='WEBVTT\n\n'+text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g,'$1.$2');
    v.querySelectorAll('track[data-external]').forEach(t=>t.remove());if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);
    const track=document.createElement('track');track.kind='subtitles';track.label=f.name;track.dataset.external='1';track.src=subtitleUrl=URL.createObjectURL(new Blob([text],{type:'text/vtt'}));v.append(track);track.track.mode='showing';refreshTracks();
